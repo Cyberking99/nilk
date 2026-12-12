@@ -1,13 +1,18 @@
 package dev.nilk
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toolbar
@@ -19,6 +24,8 @@ object NilkNav {
     const val HEADER_DP = 56f
     /** The tab bar, above the navigation bar. */
     const val TAB_BAR_DP = 56f
+    /** A tab's icon, above its label. */
+    const val TAB_ICON_DP = 24f
     /** How long a push or pop takes. */
     const val DURATION_MS = 300L
 
@@ -58,6 +65,34 @@ object NilkNav {
 
     fun dp(view: View, v: Float): Int = (v * view.resources.displayMetrics.density).roundToInt()
 
+    /** Tab icons by asset path, decoded once; null if it couldn't be. */
+    private val tabIcons = HashMap<String, Bitmap?>()
+
+    /**
+     * The tab icon at [path] in the app's assets, decoded at about the size
+     * it's drawn at. Icons are small and few, so they're decoded on the
+     * main thread, once each.
+     */
+    fun tabIcon(ctx: Context, path: String): Bitmap? = tabIcons.getOrPut(path) {
+        try {
+            val size = (TAB_ICON_DP * ctx.resources.displayMetrics.density).roundToInt()
+            val bytes = ctx.assets.open(path).use { it.readBytes() }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            // The largest power-of-two step that keeps it at least `size`.
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= size && bounds.outHeight / (sample * 2) >= size) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                ?: run { Log.w("Nilk", "tab icon $path: not an image"); null }
+        } catch (e: java.io.IOException) {
+            Log.w("Nilk", "tab icon $path: ${e.message}")
+            null
+        }
+    }
+
     /** The theme's back arrow; null if it has none. */
     fun upArrow(ctx: Context): Drawable? {
         val a = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.homeAsUpIndicator))
@@ -78,6 +113,12 @@ class NilkScreen(context: Context) : NilkView(context) {
     var title: String? = null
         set(v) { field = v; bar?.title = v }
     var tabTitle: String? = null
+        set(v) { field = v; (parent as? NilkTabs)?.refresh() }
+    /** Its icon in a tab bar: a path in the app's assets. */
+    var tabIcon: String? = null
+        set(v) { field = v; (parent as? NilkTabs)?.refresh() }
+    /** Its icon while selected; [tabIcon] without one. */
+    var tabSelectedIcon: String? = null
         set(v) { field = v; (parent as? NilkTabs)?.refresh() }
     var header = false
         set(v) { field = v; updateBar() }
@@ -302,17 +343,38 @@ class NilkTabs(context: Context) : NilkView(context) {
     private fun screens(): List<NilkScreen> =
         (0 until childCount).mapNotNull { getChildAt(it) as? NilkScreen }
 
-    /** Rebuilds the bar's items. */
+    /** Rebuilds the bar's items: each screen's icon (if it has one) above
+     *  its label. */
     fun refresh() {
         bar.removeAllViews()
         for ((i, s) in screens().withIndex()) {
-            val item = TextView(context).apply {
+            val on = i == selected
+            val color = if (on) NilkNav.ACCENT else 0x99000000.toInt()
+            val iconPath = (if (on) s.tabSelectedIcon else null) ?: s.tabIcon
+            val icon = iconPath?.let { NilkNav.tabIcon(context, it) }
+            val label = TextView(context).apply {
                 text = s.label
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                val on = i == selected
-                setTextColor(if (on) NilkNav.ACCENT else 0x99000000.toInt())
+                // Smaller under an icon, as in Material's bottom navigation.
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (icon != null) 12f else 14f)
+                setTextColor(color)
                 typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+            val item = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                if (icon != null) {
+                    val size = NilkNav.dp(this@NilkTabs, NilkNav.TAB_ICON_DP)
+                    addView(ImageView(context).apply {
+                        setImageBitmap(icon)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        // Single-colour icons take the item's colour.
+                        setColorFilter(color, PorterDuff.Mode.SRC_IN)
+                        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }, LinearLayout.LayoutParams(size, size))
+                }
+                addView(label, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                 isSelected = on
                 contentDescription = s.label
                 val ripple = TypedValue()

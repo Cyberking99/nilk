@@ -377,6 +377,11 @@ impl MockBackend {
                             out.push_str(&format!(" {t:?}"));
                         }
                     }
+                    for key in ["tab_icon", "tab_selected_icon"] {
+                        if let Some(PropValue::Str(t)) = n.props.get(key) {
+                            out.push_str(&format!(" {key}={t:?}"));
+                        }
+                    }
                     for key in ["header", "modal"] {
                         if n.props.get(key) == Some(&PropValue::Bool(true)) {
                             out.push_str(&format!(" {key}"));

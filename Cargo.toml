@@ -20,6 +20,7 @@ members = [
     "examples/plugins",
     "examples/bench",
     "examples/web3-wallet",
+    "examples/tabs",
     "benches",
     "plugins/storage",
     "plugins/device-info",
