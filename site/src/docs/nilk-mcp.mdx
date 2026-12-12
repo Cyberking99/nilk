@@ -4,7 +4,7 @@
 
 ```toml
 [dependencies]
-nilk-mcp = "0.0.12"
+nilk-mcp = "0.0.13"
 ```
 
 ## Connecting
@@ -48,7 +48,7 @@ let result = client.call_tool("translate", json!({
 })).await?;
 
 for content in &result.content {
-    if let Some(text) = &content.text {
+    if let Some(text) = content.as_text() {
         println!("{text}");
     }
 }
@@ -62,9 +62,12 @@ for content in &result.content {
 let resources = client.list_resources().await?;
 
 let contents = client.read_resource("docs://getting-started").await?;
+use nilk_mcp::ResourceContents;
+
 for item in &contents {
-    if let Some(text) = &item.text {
-        println!("{text}");
+    match item {
+        ResourceContents::Text { text, .. } => println!("{text}"),
+        ResourceContents::Blob { uri, .. } => println!("{uri}: binary"),
     }
 }
 ```
