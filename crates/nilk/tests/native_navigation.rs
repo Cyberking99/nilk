@@ -581,6 +581,129 @@ fn react_native_style_tabs() {
     assert!(app.shape().contains("me"), "{}", app.shape());
 }
 
+// ---------------------------------------------------------------------------
+// Tab icons
+
+/// The `tab_icon` and `tab_selected_icon` props of each tab's screen.
+fn tab_icons(app: &TestApp) -> Vec<(Option<String>, Option<String>)> {
+    let prop = |id, name| match app.backend.prop(id, name) {
+        Some(PropValue::Str(s)) => Some(s.clone()),
+        _ => None,
+    };
+    // Every tab's screen, hidden ones included.
+    let tabs = app.nth(NodeKind::Tabs, 0);
+    app.backend
+        .children(tabs)
+        .iter()
+        .map(|&id| (prop(id, "tab_icon"), prop(id, "tab_selected_icon")))
+        .collect()
+}
+
+fn icons(icon: &str, selected: Option<&str>) -> (Option<String>, Option<String>) {
+    (Some(icon.into()), selected.map(Into::into))
+}
+
+#[component]
+fn IconTabsUi() -> Widget {
+    ui! {
+        Tabs(children: [
+            Tab(title: "Home", icon: "icons/home.png", selected_icon: "icons/home-filled.png", child: Text("home")),
+            Tab(title: "Me", icon: "icons/me.png", child: Text("me")),
+            Tab(title: "Plain", child: Text("plain")),
+        ])
+    }
+}
+
+#[component]
+fn IconTabsRsx() -> Widget {
+    rsx! {
+        <Tabs>
+            <Tab title="Home" icon="icons/home.png" selected_icon="icons/home-filled.png"><Text>"home"</Text></Tab>
+            <Tab title="Me" icon="icons/me.png"><Text>"me"</Text></Tab>
+            <Tab title="Plain"><Text>"plain"</Text></Tab>
+        </Tabs>
+    }
+}
+
+#[component]
+fn IconTabsBuilders() -> Widget {
+    Tabs::new()
+        .children([
+            Tab::new()
+                .title("Home")
+                .icon("icons/home.png")
+                .selected_icon("icons/home-filled.png")
+                .child(Text::new("home")),
+            Tab::new()
+                .title("Me")
+                .icon("icons/me.png")
+                .child(Text::new("me")),
+            Tab::new().title("Plain").child(Text::new("plain")),
+        ])
+        .into()
+}
+
+#[test]
+fn tabs_pass_their_icons_to_their_screens() {
+    let expected = vec![
+        icons("icons/home.png", Some("icons/home-filled.png")),
+        icons("icons/me.png", None),
+        (None, None),
+    ];
+    // One app per thread at a time: each is dropped before the next.
+    let shape = |root: Widget| {
+        let app = TestApp::new(root);
+        assert_eq!(tab_icons(&app), expected, "{}", app.shape());
+        app.shape()
+    };
+    let ui = shape(IconTabsUi::new().into());
+    assert!(
+        ui.contains(
+            "Screen \"Home\" tab_icon=\"icons/home.png\" tab_selected_icon=\"icons/home-filled.png\""
+        ),
+        "{ui}"
+    );
+    // A tab without an icon looks as it did before icons.
+    assert!(ui.contains("Screen \"Plain\" hidden"), "{ui}");
+    assert_eq!(shape(IconTabsRsx::new().into()), ui);
+    assert_eq!(shape(IconTabsBuilders::new().into()), ui);
+}
+
+#[test]
+fn selecting_a_tab_keeps_every_tab_icon() {
+    let mut app = TestApp::new(IconTabsUi::new());
+    let before = tab_icons(&app);
+    app.select_tab(0, 1);
+    app.select_tab(0, 2);
+    assert_eq!(tab_icons(&app), before);
+}
+
+#[component]
+fn RnIconTabs() -> Widget {
+    rsx! {
+        <TabNavigator>
+            <TabScreen
+                name="Feed"
+                component={|| rsx! { <Text>"the feed"</Text> }}
+                options={ScreenOptions::new().tab_icon("icons/feed.png").tab_selected_icon("icons/feed-filled.png")}
+            />
+            <TabScreen name="Me" component={|| rsx! { <Text>"me"</Text> }} options={ScreenOptions::new().tab_icon("icons/me.png")} />
+        </TabNavigator>
+    }
+}
+
+#[test]
+fn react_native_style_tabs_take_icons_from_their_options() {
+    let app = TestApp::new(RnIconTabs::new());
+    assert_eq!(
+        tab_icons(&app),
+        vec![
+            icons("icons/feed.png", Some("icons/feed-filled.png")),
+            icons("icons/me.png", None),
+        ]
+    );
+}
+
 #[test]
 fn a_window_of_another_size_lays_screens_out_again() {
     let app = TestApp::with_window(Notes::new(), Size::new(400.0, 800.0));

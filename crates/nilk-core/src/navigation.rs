@@ -658,6 +658,8 @@ fn render_screen_content<R: Clone + 'static>(p: ContentProps<R>) -> Widget {
 pub struct ScreenOptions {
     title: Option<String>,
     header: Option<bool>,
+    tab_icon: Option<String>,
+    tab_selected_icon: Option<String>,
 }
 
 impl ScreenOptions {
@@ -679,11 +681,29 @@ impl ScreenOptions {
         self
     }
 
+    /// In a [`TabNavigator`], the tab's icon: see [`Tab::icon`].
+    pub fn tab_icon(mut self, path: impl Into<String>) -> Self {
+        self.tab_icon = Some(path.into());
+        self
+    }
+
+    /// In a [`TabNavigator`], the tab's icon while it's selected: see
+    /// [`Tab::selected_icon`].
+    pub fn tab_selected_icon(mut self, path: impl Into<String>) -> Self {
+        self.tab_selected_icon = Some(path.into());
+        self
+    }
+
     /// `self` with the options `other` sets replacing these.
     fn merge(&self, other: &ScreenOptions) -> ScreenOptions {
         ScreenOptions {
             title: other.title.clone().or_else(|| self.title.clone()),
             header: other.header.or(self.header),
+            tab_icon: other.tab_icon.clone().or_else(|| self.tab_icon.clone()),
+            tab_selected_icon: other
+                .tab_selected_icon
+                .clone()
+                .or_else(|| self.tab_selected_icon.clone()),
         }
     }
 }
@@ -982,9 +1002,12 @@ impl Properties for TabsProps {
     }
 }
 
-/// One tab of [`Tabs`]: its `title` in the tab bar and its `child`.
+/// One tab of [`Tabs`]: its `title` and `icon` in the tab bar, and its
+/// `child`.
 pub struct Tab {
     title: Option<String>,
+    icon: Option<String>,
+    selected_icon: Option<String>,
     child: Option<Widget>,
     key: Option<String>,
 }
@@ -994,6 +1017,8 @@ impl Tab {
     pub fn new() -> Self {
         Tab {
             title: None,
+            icon: None,
+            selected_icon: None,
             child: None,
             key: None,
         }
@@ -1002,6 +1027,22 @@ impl Tab {
     /// Its label in the tab bar.
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    /// Its icon in the tab bar, above the title: `path` within the app's
+    /// assets, as for [`Image::asset`](crate::Image::asset). Use a
+    /// single-colour PNG: the tab bar colours it (accent when selected,
+    /// grey otherwise). It's drawn at 24 dp, so 72×72 px stays sharp.
+    pub fn icon(mut self, path: impl Into<String>) -> Self {
+        self.icon = Some(path.into());
+        self
+    }
+
+    /// The icon while the tab is selected, such as a filled version of an
+    /// outlined [`icon`](Self::icon). Without it, `icon` is used.
+    pub fn selected_icon(mut self, path: impl Into<String>) -> Self {
+        self.selected_icon = Some(path.into());
         self
     }
 
@@ -1024,6 +1065,8 @@ impl From<Tab> for Widget {
             render_tab_def,
             TabDef {
                 title: t.title.unwrap_or_default(),
+                icon: t.icon,
+                selected_icon: t.selected_icon,
                 child: t.child.unwrap_or_default(),
             },
         )
@@ -1036,6 +1079,8 @@ impl From<Tab> for Widget {
 #[derive(Clone)]
 pub struct TabDef {
     title: String,
+    icon: Option<String>,
+    selected_icon: Option<String>,
     child: Widget,
 }
 
@@ -1132,6 +1177,8 @@ fn render_tabs(p: TabsProps) -> Widget {
                     index: i,
                     selected: i == current,
                     title: def.title,
+                    icon: def.icon,
+                    selected_icon: def.selected_icon,
                     child: def.child,
                     shown: cells[i].clone(),
                     focus: focus.clone(),
@@ -1174,6 +1221,8 @@ pub struct TabHostProps {
     index: usize,
     selected: bool,
     title: String,
+    icon: Option<String>,
+    selected_icon: Option<String>,
     child: Widget,
     shown: Rc<Cell<bool>>,
     focus: Option<Rc<Focus>>,
@@ -1202,6 +1251,12 @@ fn render_tab_host(p: TabHostProps) -> Widget {
     }));
     let mut el = element("Screen", Some(NodeKind::Screen), LayoutKind::Box);
     el.set_prop("tab_title", PropValue::Str(p.title));
+    if let Some(icon) = p.icon {
+        el.set_prop("tab_icon", PropValue::Str(icon));
+    }
+    if let Some(icon) = p.selected_icon {
+        el.set_prop("tab_selected_icon", PropValue::Str(icon));
+    }
     if !p.selected {
         el.set_prop("hidden", PropValue::Bool(true));
     }
@@ -1669,10 +1724,12 @@ impl From<TabNavigator> for Widget {
             .map(|def| {
                 let title = def.options.title.clone().unwrap_or(def.name.clone());
                 let make = def.make.clone();
-                Tab::new()
+                let mut tab = Tab::new()
                     .title(title)
-                    .child(crate::widget::component_fn(move || make()))
-                    .into()
+                    .child(crate::widget::component_fn(move || make()));
+                tab.icon = def.options.tab_icon.clone();
+                tab.selected_icon = def.options.tab_selected_icon.clone();
+                tab.into()
             })
             .collect();
         Tabs::new().children(tabs).key_opt(n.key).into()

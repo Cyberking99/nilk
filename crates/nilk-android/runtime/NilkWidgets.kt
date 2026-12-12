@@ -236,6 +236,8 @@ object NilkWidgets {
             is NilkScreen -> when (name) {
                 "title" -> view.title = if (unset) null else s
                 "tab_title" -> view.tabTitle = if (unset) null else s
+                "tab_icon" -> view.tabIcon = if (unset) null else s
+                "tab_selected_icon" -> view.tabSelectedIcon = if (unset) null else s
                 "header" -> view.header = !unset && b
                 "modal" -> view.modal = !unset && b
             }

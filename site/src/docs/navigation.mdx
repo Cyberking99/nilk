@@ -100,6 +100,37 @@ fn EditForm() -> Widget {
 
 Back handlers of screens that aren't showing don't run.
 
+## Tabs
+
+`Tabs` shows one tab at a time, with a tab bar to switch between them.
+Each `Tab` has a title, an optional icon and its content. Tabs that aren't
+showing stay mounted, like screens on a stack.
+
+```rust
+ui! {
+    Tabs(children: [
+        Tab(
+            title: "Home",
+            icon: "icons/home.png",
+            selected_icon: "icons/home-filled.png",
+            child: Home(),
+        ),
+        Tab(title: "Profile", icon: "icons/profile.png", child: Profile()),
+    ])
+}
+```
+
+Icons are paths in the app's `assets/` folder, as for `Image::asset`. Use
+single-colour PNGs with a transparent background: the tab bar colours them,
+with the accent colour when selected and grey otherwise. They're drawn at
+24 dp, so make them 72×72 px to stay sharp on high-density screens.
+`selected_icon` is optional, for a filled version of an outlined icon.
+
+With `TabNavigator`, set the icons in the screen's options:
+`ScreenOptions::new().tab_icon("icons/feed.png")`.
+
+`examples/tabs` is a small app with icon tabs.
+
 ## Coming next
 
 Navigation is being rebuilt on native screens. For now:

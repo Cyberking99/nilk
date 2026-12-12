@@ -55,7 +55,9 @@ pub enum NodeKind {
     /// insets [`Backend::screen_insets`] reports (a header, a tab bar).
     /// Props: `title` (Str), `header` (Bool: show a header bar with the
     /// title and a back button), `modal` (Bool: presented from the bottom),
-    /// `tab_title` (Str: its label in a tab bar).
+    /// `tab_title` (Str: its label in a tab bar), `tab_icon` and
+    /// `tab_selected_icon` (Str: asset paths of its icon in a tab bar, to
+    /// tint; without `tab_selected_icon`, `tab_icon` is used when selected).
     Screen,
     /// Screens with a tab bar, one shown at a time. Its children are
     /// [`Screen`](NodeKind::Screen)s, one per tab. Props: `selected` (Int,

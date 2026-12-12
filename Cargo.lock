@@ -2858,6 +2858,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nilk-tabs"
+version = "0.0.12"
+dependencies = [
+ "nilk",
+ "nilk-android",
+ "nilk-ios",
+ "nilk-test",
+]
+
+[[package]]
 name = "nilk-test"
 version = "0.0.12"
 dependencies = [
