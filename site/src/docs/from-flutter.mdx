@@ -39,7 +39,7 @@ fn Counter() -> Widget {
 | `InheritedWidget`, `Provider` | `provide_context(value)`, `use_context::<T>()` |
 | `MediaQuery.of(context).size` / `.padding` | `use_window().size` / `use_safe_area()` |
 | `FutureBuilder` | `use_resource(deps, \|d\| async move { .. })` |
-| `Navigator.push(context, ..)` | `use_navigator::<Route>().push(Route::..)` |
+| `Navigator.push(context, ..)` | `use_navigator::<Route>().push(Route::..)`, or `Navigator::of().push(PageRoute::new(..))`: see [Navigation](/docs/navigation#flutter-style) |
 | `shared_preferences` | [nilk-storage](/docs/plugins/storage) |
 | `flutter test` | `cargo test` with [`nilk-test`](/docs/testing) |
 | Hot reload | [Hot reload](/docs/hot-reload), state kept |
