@@ -120,8 +120,10 @@ fn NoteList() -> Widget {
 (`use_context::<T>()` reads it, or `None`); provide signals for values that
 change. Navigators are found this way.
 
-For now screens switch without an animation (animations come later), and
-iOS has no swipe back: give screens a back button (`nav.pop()`).
+Screens are the platform's own, with its transitions, Android's predictive
+back and iOS's swipe back. See the
+[navigation docs](https://docs.nilk.dev/navigation) for results,
+modals, headers, tabs, deep links and saved stacks.
 `examples/notes` is a list and an editor on native navigation: the
 platform's header, the editor pushed for a result, a new note as a modal, a
 "discard your changes?" back handler, a second tab, a `notes://` deep link

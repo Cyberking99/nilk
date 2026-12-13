@@ -1,7 +1,9 @@
 # Navigation
 
 A `Navigator` is a stack of screens. Routes are a type of your own,
-usually an enum, so a screen can't be opened with the wrong parameters:
+usually an enum, so a screen can't be opened with the wrong parameters.
+Screens are the platform's own: a `UINavigationController` on iOS, and on
+Android a container with the platform's transitions and predictive back.
 
 ```rust
 #[derive(Clone, PartialEq)]
@@ -13,7 +15,7 @@ enum Route {
 #[component]
 fn App() -> Widget {
     ui! {
-        Navigator(initial: Route::List, builder: |route: &Route| match route {
+        Navigator(initial: Route::List, header: true, builder: |route: &Route| match route {
             Route::List => ui! { NoteList() },
             Route::Edit(id) => ui! { Editor(id: *id) },
         })
@@ -22,24 +24,23 @@ fn App() -> Widget {
 
 #[component]
 fn NoteList() -> Widget {
+    use_screen_options(ScreenOptions::new().title("Notes"));
     let nav = use_navigator::<Route>();
     ui! { Button(label: "Open", on_pressed: move |_| nav.push(Route::Edit(1))) }
 }
 
 #[component]
 fn Editor(id: u32) -> Widget {
-    let nav = use_navigator::<Route>();
-    ui! {
-        Column(children: [
-            Text("Note {id}"),
-            Button(label: "Back", on_pressed: move |_| { nav.pop(); }),
-        ])
-    }
+    use_screen_options(ScreenOptions::new().title(format!("Note {id}")));
+    ui! { Text("Editing note {id}") }
 }
 ```
 
+The header bar shows each screen's title and a back button, so screens
+don't need one of their own.
+
 In `rsx!`:
-`<Navigator initial={Route::List} builder={|route: &Route| ..} />`.
+`<Navigator initial={Route::List} header={true} builder={|route: &Route| ..} />`.
 
 ## Moving between screens
 
@@ -53,10 +54,104 @@ type `R`. It returns a `Copy` handle with:
 | `can_pop()` | Whether there is a screen to go back to. |
 | `replace(route)` | Swaps the top screen for another. |
 | `pop_to_root()` | Goes back to the first screen. |
+| `reset(routes)` | Replaces the whole stack, bottom first: after signing in, say. |
+| `push_for_result::<T>(route)`, `pop_with(value)` | Opens a screen that gives a value back: see [Results](#results). |
+| `present(route)`, `present_for_result::<T>(route)` | Opens a screen as a modal: see [Modals](#modals). |
 | `current()`, `routes()` | The top route, and the whole stack. Reactive. |
 
 Navigators nest, a stack of tabs inside the app's main stack say. Each
 `use_navigator` finds the nearest one with its route type.
+
+## Results
+
+`push_for_result::<T>(route)` opens a screen and gives back what that
+screen passes to `pop_with(value)`. It's a future, so run it with
+`spawn_then`:
+
+```rust
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Edited {
+    Saved,
+    Deleted,
+}
+
+#[component]
+fn NoteList() -> Widget {
+    let nav = use_navigator::<Route>();
+    let message = use_signal(String::new);
+    ui! {
+        Column(children: [
+            Text(message()),
+            Button(label: "Edit", on_pressed: move |_| {
+                spawn_then(nav.push_for_result::<Edited>(Route::Edit(1)), move |edited| {
+                    message.set(match edited {
+                        Some(Edited::Saved) => "Saved.".into(),
+                        Some(Edited::Deleted) => "Deleted.".into(),
+                        None => String::new(),
+                    });
+                });
+            }),
+        ])
+    }
+}
+
+#[component]
+fn Editor(id: u32) -> Widget {
+    let nav = use_navigator::<Route>();
+    ui! {
+        Column(children: [
+            Text("Note {id}"),
+            Button(label: "Save", on_pressed: move |_| { nav.pop_with(Edited::Saved); }),
+            Button(label: "Delete", on_pressed: move |_| { nav.pop_with(Edited::Deleted); }),
+        ])
+    }
+}
+```
+
+The result is `None` when the screen closes another way: the back button,
+the swipe, or `pop()`. A value of another type than the one asked for is
+dropped, with an error in the log.
+
+## Modals
+
+`present(route)` opens a screen as a modal, for a task the user finishes
+or cancels, like writing a new note. It comes up from the bottom, and its
+header has a close button instead of back. Close it like any screen:
+`pop()`, `pop_with(value)` or back. `present_for_result::<T>(route)` gives
+a result, like `push_for_result`. In the list above, with a `Route::New`:
+
+```rust
+Button(label: "New note", on_pressed: move |_| {
+    spawn_then(nav.present_for_result::<Edited>(Route::New), move |edited| {
+        message.set(if edited.is_some() { "Saved." } else { "" }.into());
+    });
+})
+```
+
+## Headers
+
+`Navigator(header: true)` shows the platform's header bar on every screen,
+with the screen's title and a back button (or a close button on a modal).
+It's off by default.
+
+A screen sets its title, or hides the header for itself, with
+`use_screen_options`. Call it while rendering; the latest options apply:
+
+```rust
+#[component]
+fn Editor(id: u32) -> Widget {
+    use_screen_options(ScreenOptions::new().title(format!("Note {id}")));
+    ui! { Text("Editing note {id}") }
+}
+
+#[component]
+fn Welcome() -> Widget {
+    use_screen_options(ScreenOptions::new().header(false));
+    ui! { SafeArea(child: Text("Welcome")) }
+}
+```
+
+On iOS, the title is also the next screen's back button.
 
 ## Screens keep their state
 
@@ -70,8 +165,13 @@ editor can then read and write the same notes.
 
 ## The back button
 
-Android's back button and back gesture pop the innermost navigator that
-can pop. When nothing can, the app goes to the background as usual.
+On Android, the back button, the back gesture and the header's back arrow
+pop the innermost navigator that can pop. When nothing can, the app goes
+to the background as usual. On Android 14 and later the back gesture is
+predictive: the screen follows the finger before it pops.
+
+On iOS, the header's back button and the swipe from the left edge pop the
+screen.
 
 `use_back_handler` lets a screen act first. Return `true` to stop the pop,
 for example to ask before throwing away a form:
@@ -79,8 +179,8 @@ for example to ask before throwing away a form:
 ```rust
 #[component]
 fn EditForm() -> Widget {
-    let mut dirty = use_signal(|| false);
-    let mut asking = use_signal(|| false);
+    let dirty = use_signal(|| false);
+    let asking = use_signal(|| false);
     use_back_handler(move || {
         if dirty() && !asking() {
             asking.set(true);
@@ -98,7 +198,9 @@ fn EditForm() -> Widget {
 }
 ```
 
-Back handlers of screens that aren't showing don't run.
+Back handlers of screens that aren't showing don't run. While a shown
+screen has one, Android's back gesture doesn't preview the pop, and on
+iOS the swipe and the back button go to the handler first.
 
 ## Links
 
@@ -155,6 +257,70 @@ ui! {
 - A component child works the same way, through what it renders.
 
 In `rsx!`: `<Link href="/settings" as_child><Button label="Settings" /></Link>`.
+
+## Deep links
+
+A deep link opens the app at a screen, like `notes://edit/3`. List the
+app's URL schemes in [`Nilk.toml`](/docs/cli#nilktoml):
+
+```toml
+[app]
+url_schemes = ["notes"]
+```
+
+Give the navigator a `deep_link` parser. It turns a URL into the stack to
+show, bottom first, or `None` to leave the URL to other navigators:
+
+```rust
+fn parse(url: &str) -> Option<Vec<Route>> {
+    let id = link_path(url).strip_prefix("/edit/")?.parse().ok()?;
+    Some(vec![Route::List, Route::Edit(id)])
+}
+
+ui! { Navigator(initial: Route::List, header: true, deep_link: parse, builder: screens) }
+```
+
+A link that starts the app is the navigator's first stack. One that
+arrives while the app runs replaces the stack, and if the navigator is in
+a tab that isn't showing, that tab comes forward. The same parser takes
+`href`s from [`Link`](#links).
+
+To see every URL the app is opened with, whatever navigator takes it, use
+`use_deep_link`:
+
+```rust
+#[component]
+fn LastLink() -> Widget {
+    let last = use_signal(String::new);
+    use_deep_link(move |url| last.set(url.to_owned()));
+    ui! { Text("Opened with {last}") }
+}
+```
+
+To try a link on Android:
+`adb shell am start -a android.intent.action.VIEW -d notes://edit/3`. In
+tests, `TestApp::opened_with(App::new(), "notes://edit/3")` starts the app
+with it, and `app.open_url(..)` sends one while it runs.
+
+## Saved stacks
+
+Android may stop an app in the background and start it again when the
+user comes back. With `saved: "key"`, the navigator keeps its routes, and
+the user comes back to the screen they left:
+
+```rust
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+enum Route {
+    List,
+    Edit(u32),
+}
+
+ui! { Navigator(initial: Route::List, saved: "notes", builder: screens) }
+```
+
+The routes must be `Serialize` and `Deserialize` (with serde's `derive`
+feature). Each screen starts afresh, apart from its own
+[saved signals](/docs/lifecycle#saved-state). Give each saved navigator its own key.
 
 ## File-based routing
 
@@ -263,12 +429,115 @@ With `TabNavigator`, set the icons in the screen's options:
 
 `examples/tabs` is a small app with icon tabs.
 
-## Coming next
+Inside a tab, `use_tabs()` gives the `Tabs` around it: `selected()` is the
+shown tab's index, and `select(index)` shows another.
 
-Navigation is being rebuilt on native screens. For now:
+```rust
+#[component]
+fn Welcome() -> Widget {
+    let tabs = use_tabs();
+    ui! { Button(label: "Go to settings", on_pressed: move |_| tabs.select(1)) }
+}
+```
 
-- Screens switch without an animation.
-- iOS has no swipe-back gesture, so give screens a back button that calls
-  `nav.pop()`.
-- The navigation stack isn't restored after Android kills the app in the
-  background.
+## The safe area
+
+A header covers the status bar, and a tab bar covers the bottom of the
+screen. Inside such a screen, `SafeArea` and `use_safe_area()` count only
+the edges those bars leave uncovered, so content isn't pushed down twice.
+In a screen without a header, the status bar is still unsafe at the top.
+
+## Flutter style
+
+If you come from Flutter, `Navigator(home: ..)` makes a navigator of
+`PageRoute`s, and `Navigator::of()` finds it like
+`Navigator.of(context)`. A route is the screen it builds:
+
+```rust
+#[component]
+fn App() -> Widget {
+    ui! { Navigator(home: || ui! { Home() }) }
+}
+
+#[component]
+fn Home() -> Widget {
+    let nav = Navigator::of();
+    let answer = use_signal(|| String::from("?"));
+    ui! {
+        Column(children: [
+            Text("Answer: {answer}"),
+            Button(label: "Ask", on_pressed: move |_| {
+                let route = PageRoute::new(|| ui! { Question() });
+                spawn_then(nav.push_for_result::<bool>(route), move |yes| {
+                    answer.set(format!("{yes:?}"));
+                });
+            }),
+        ])
+    }
+}
+
+#[component]
+fn Question() -> Widget {
+    let nav = Navigator::of();
+    ui! { Button(label: "Yes", on_pressed: move |_| { nav.pop_with(true); }) }
+}
+```
+
+It's the same handle as `use_navigator`, so `push`, `pop`, `present` and
+the rest work. A `PageRoute` can't be saved, so `saved` needs a route type
+of your own.
+
+## React Native style
+
+If you come from React Navigation, the same screens can be written with its
+names. Screens are named, take params, and show a header with their name
+unless their options say otherwise:
+
+```rust
+#[derive(Clone, PartialEq)]
+struct Item {
+    id: u32,
+}
+
+#[component]
+fn App() -> Widget {
+    rsx! {
+        <NavigationContainer>
+            <StackNavigator initial_route="Home">
+                <StackScreen name="Home" component={Home::new} />
+                <StackScreen
+                    name="Details"
+                    component={Details::new}
+                    options={ScreenOptions::new().title("Item")}
+                />
+            </StackNavigator>
+        </NavigationContainer>
+    }
+}
+
+#[component]
+fn Home() -> Widget {
+    let navigation = use_navigation();
+    rsx! {
+        <Button label="Open item 4" on_press={move |_| navigation.navigate("Details", Item { id: 4 })} />
+    }
+}
+
+#[component]
+fn Details() -> Widget {
+    let item = use_route_params::<Item>();
+    rsx! { <Text>"Item {item.map_or(0, |i| i.id)}"</Text> }
+}
+```
+
+`use_navigation()` has `navigate` (back to the screen if it's on the
+stack, else pushed), `push`, `push_for_result`, `present`, `replace`,
+`go_back`, `go_back_with`, `can_go_back`, `pop_to_top`, `reset` and
+`current`. `use_route_params::<P>()` is `None` if the screen got no params,
+or params of another type. `NavigationContainer` is optional: it only shows
+its child. For tabs, `TabNavigator` holds `TabScreen`s the same way.
+
+## Not supported yet
+
+- A modal presented from a navigator inside a tab stays inside that tab,
+  and the tab bar stays visible (#24).

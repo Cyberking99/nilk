@@ -31,7 +31,7 @@ export const SECTIONS: DocSection[] = [
   {
     title: "Apps",
     pages: [
-      { slug: "navigation", title: "Navigation", description: "A stack of typed routes with Navigator, and the Android back button." },
+      { slug: "navigation", title: "Navigation", description: "Native screens: stacks, results, modals, headers, back, tabs, deep links and saved stacks." },
       { slug: "async", title: "Async", description: "Background tasks, use_resource and use_future, with results applied on the UI thread." },
       { slug: "lifecycle", title: "Lifecycle", description: "App state, memory warnings, and state that survives Android recreating the app." },
       { slug: "hot-reload", title: "Hot reload", description: "Edit ui!, rsx! and StyleSheet! blocks and see the change in the running app, with state kept." },
