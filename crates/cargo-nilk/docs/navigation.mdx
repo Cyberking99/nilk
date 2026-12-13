@@ -224,9 +224,42 @@ for a `u32`, matches no page.
 Pass another folder with `routes!("src/pages")`. It's relative to the
 crate's `Cargo.toml`.
 
-Not supported yet: layouts (`_layout.rs`), groups (`(tabs)/`) and
-catch-all params (`[...rest].rs`). These names are reserved, and `routes!`
-tells you if it finds one.
+### Layouts
+
+A `_layout.rs` file wraps the pages in its folder. It defines `Layout`,
+which takes the page as `children`:
+
+```rust
+// src/app/notes/_layout.rs
+use nilk::prelude::*;
+
+#[component]
+pub fn Layout(children: Widget) -> Widget {
+    ui! {
+        Column(children: [
+            Text("Notes"),
+            Expanded(child: { children.clone() }),
+        ])
+    }
+}
+```
+
+- A layout in a folder wraps each page in that folder and in the folders
+  inside it. Each screen gets its own copy of the layout.
+- The layout in `src/app` itself wraps the whole `Router`, once. Put
+  providers and app-wide state there: `provide_context` in it reaches every
+  page.
+- Layouts nest. A page in `notes/archive/` is wrapped in
+  `notes/archive/_layout.rs`, and that is wrapped in `notes/_layout.rs`.
+
+### Groups
+
+A folder in brackets, such as `(account)`, groups pages without adding to
+their hrefs: `src/app/(account)/profile.rs` is `/profile`. Give a group a
+`_layout.rs` to wrap just those pages.
+
+Not supported yet: tab layouts and catch-all params (`[...rest].rs`).
+`routes!` tells you if it finds a catch-all.
 
 The folder is read when the crate compiles. Editing a page rebuilds as
 usual. A new page file is seen at the next build that compiles the crate,
