@@ -4,6 +4,7 @@ use proc_macro::TokenStream;
 
 mod component;
 mod hot;
+mod routes;
 mod stylesheet;
 mod ui;
 
@@ -16,6 +17,16 @@ pub fn ui(input: TokenStream) -> TokenStream {
         Ok(body) => ui::expand(&body, first).into(),
         Err(err) => err.to_compile_error().into(),
     }
+}
+
+/// File-based routing: `routes!()` (or `routes!("src/pages")`) makes a
+/// page of every `.rs` file in `src/app`, and generates `mod app`, the
+/// `Route` enum and the `Router` component. See the `nilk` crate docs.
+#[proc_macro]
+pub fn routes(input: TokenStream) -> TokenStream {
+    routes::expand(input.into())
+        .unwrap_or_else(|e| e.to_compile_error())
+        .into()
 }
 
 /// React Native / JSX-style widget syntax: `<View style={..}>..</View>`.
