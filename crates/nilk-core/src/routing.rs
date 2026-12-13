@@ -19,7 +19,9 @@ use crate::widget::{Widget, component_fn};
 ///
 /// Each `tab` names a page file in the layout's folder, without `.rs`, and
 /// gives its title and icons. The tabs show in this order. Pages in the
-/// folder that aren't named come after them, titled with their names.
+/// folder that aren't named come after them, titled with their names. A
+/// name given as a string literal with no page beside the layout is a
+/// build error; other names are checked when the tabs show.
 pub struct TabLayout {
     tabs: Vec<(String, Tab)>,
 }

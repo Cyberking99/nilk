@@ -90,6 +90,24 @@ struct Target {
 }
 
 impl Project {
+    /// Makes Cargo see pages added to or removed from `src/app`.
+    ///
+    /// `routes!` reads the folder when the crate compiles, but Cargo only
+    /// recompiles a crate when a file it already knows changes, so a new
+    /// page alone isn't seen. When the list of files in `src/app` differs
+    /// from the last build's, this updates the crate root's modification
+    /// time (not its contents), which Cargo does notice.
+    pub fn refresh_routes(&self) -> Result<()> {
+        refresh_routes(
+            &self.dir,
+            &self
+                .target_dir
+                .join("nilk")
+                .join(&self.package)
+                .join("routes"),
+        )
+    }
+
     /// The app in `dir`, or in the nearest parent of the current directory
     /// that has a `Nilk.toml`.
     pub fn find(dir: Option<&Path>) -> Result<Project> {
@@ -270,6 +288,123 @@ fn find_plugins(meta: &Metadata, root: &str) -> Result<Vec<Plugin>> {
 /// The `cargo` that ran us (`cargo nilk ..` sets `$CARGO`).
 pub fn cargo() -> String {
     std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())
+}
+
+/// [`Project::refresh_routes`] for the crate in `dir`, keeping the list of
+/// files in `stamp`.
+fn refresh_routes(dir: &Path, stamp: &Path) -> Result<()> {
+    let app = dir.join("src/app");
+    if !app.is_dir() {
+        return Ok(());
+    }
+    let mut files = Vec::new();
+    list_files(&app, &app, &mut files);
+    files.sort();
+    let list = files.join("\n");
+    if std::fs::read_to_string(stamp).is_ok_and(|old| old == list) {
+        return Ok(());
+    }
+    let root = ["src/lib.rs", "src/main.rs"]
+        .iter()
+        .map(|f| dir.join(f))
+        .find(|f| f.is_file());
+    // The first build has no stamp, and compiles the crate anyway.
+    if let Some(root) = root
+        && stamp.exists()
+    {
+        std::fs::File::options()
+            .write(true)
+            .open(&root)
+            .and_then(|f| f.set_modified(std::time::SystemTime::now()))
+            .with_context(|| format!("updating {}", root.display()))?;
+    }
+    if let Some(parent) = stamp.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(stamp, list).with_context(|| format!("writing {}", stamp.display()))
+}
+
+/// The `.rs` files below `dir`, relative to `base`.
+fn list_files(base: &Path, dir: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let path = e.path();
+        if path.is_dir() {
+            list_files(base, &path, out);
+        } else if path.extension().is_some_and(|x| x == "rs")
+            && let Ok(rel) = path.strip_prefix(base)
+        {
+            out.push(rel.to_string_lossy().replace('\\', "/"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod routes_tests {
+    use super::refresh_routes;
+    use std::time::{Duration, SystemTime};
+
+    fn age(path: &std::path::Path) {
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    }
+
+    fn fresh(path: &std::path::Path) -> bool {
+        let m = std::fs::metadata(path).unwrap().modified().unwrap();
+        SystemTime::now().duration_since(m).unwrap() < Duration::from_secs(60)
+    }
+
+    #[test]
+    fn a_new_page_touches_the_crate_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let stamp = dir.join("target/routes");
+        let lib = dir.join("src/lib.rs");
+        crate::files::write(&lib, "nilk::routes!();").unwrap();
+        crate::files::write(&dir.join("src/app/index.rs"), "").unwrap();
+
+        // First build: the list is kept; the crate compiles anyway.
+        age(&lib);
+        refresh_routes(dir, &stamp).unwrap();
+        assert!(!fresh(&lib));
+        assert_eq!(std::fs::read_to_string(&stamp).unwrap(), "index.rs");
+
+        // Nothing new: untouched.
+        refresh_routes(dir, &stamp).unwrap();
+        assert!(!fresh(&lib));
+
+        // A new page, in a folder: touched, contents kept.
+        crate::files::write(&dir.join("src/app/notes/[id].rs"), "").unwrap();
+        refresh_routes(dir, &stamp).unwrap();
+        assert!(fresh(&lib));
+        assert_eq!(std::fs::read_to_string(&lib).unwrap(), "nilk::routes!();");
+        assert_eq!(
+            std::fs::read_to_string(&stamp).unwrap(),
+            "index.rs\nnotes/[id].rs"
+        );
+
+        // A page removed: touched again.
+        age(&lib);
+        std::fs::remove_file(dir.join("src/app/index.rs")).unwrap();
+        refresh_routes(dir, &stamp).unwrap();
+        assert!(fresh(&lib));
+    }
+
+    #[test]
+    fn apps_without_src_app_are_left_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let stamp = tmp.path().join("target/routes");
+        crate::files::write(&tmp.path().join("src/lib.rs"), "").unwrap();
+        refresh_routes(tmp.path(), &stamp).unwrap();
+        assert!(!stamp.exists());
+    }
 }
 
 #[cfg(test)]

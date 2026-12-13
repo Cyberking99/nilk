@@ -27,7 +27,10 @@
 //!   and `Link` hrefs.
 //!
 //! The folder is read when the crate compiles. Page files are modules, so
-//! editing one rebuilds; adding one is seen at the next rebuild.
+//! editing one rebuilds. Cargo doesn't see a new file, so `cargo nilk`
+//! touches the crate root when the folder's files change
+//! (`Project::refresh_routes`); with plain `cargo build`, a new page shows
+//! at the next build that compiles the crate.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -350,6 +353,65 @@ fn layout_fn(path: &Path, rel: &str) -> Result<LayoutKind, String> {
     })))
 }
 
+/// The names a tabs layout's `tabs()` gives as string literals:
+/// `.tab("settings", ..)` gives `settings`. Others are checked at runtime.
+fn tab_names(path: &Path) -> Vec<String> {
+    fn expr(e: &syn::Expr, out: &mut Vec<String>) {
+        match e {
+            syn::Expr::MethodCall(call) => {
+                expr(&call.receiver, out);
+                if call.method == "tab"
+                    && let Some(syn::Expr::Lit(syn::ExprLit {
+                        lit: syn::Lit::Str(name),
+                        ..
+                    })) = call.args.first()
+                {
+                    out.push(name.value());
+                }
+                for arg in &call.args {
+                    expr(arg, out);
+                }
+            }
+            syn::Expr::Block(b) => block(&b.block, out),
+            syn::Expr::Paren(p) => expr(&p.expr, out),
+            syn::Expr::Return(r) => {
+                if let Some(e) = &r.expr {
+                    expr(e, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn block(b: &syn::Block, out: &mut Vec<String>) {
+        for stmt in &b.stmts {
+            match stmt {
+                syn::Stmt::Expr(e, _) => expr(e, out),
+                syn::Stmt::Local(l) => {
+                    if let Some(init) = &l.init {
+                        expr(&init.expr, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let Ok(source) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(file) = syn::parse_file(&source) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in &file.items {
+        if let Item::Fn(f) = item
+            && f.sig.ident == "tabs"
+        {
+            block(&f.block, &mut out);
+        }
+    }
+    out
+}
+
 /// Every `.rs` file below `dir`, relative and `/`-separated, sorted.
 fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) -> std::io::Result<()> {
     let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
@@ -385,7 +447,12 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
 
     let manifest = std::env::var("CARGO_MANIFEST_DIR")
         .map_err(|_| err("routes!: CARGO_MANIFEST_DIR is not set".into()))?;
-    let root = PathBuf::from(manifest).join(&rel);
+    expand_dir(PathBuf::from(manifest).join(&rel), &rel, span)
+}
+
+/// `routes!` for the app folder at `root`, called `rel` in errors.
+fn expand_dir(root: PathBuf, rel: &str, span: Span) -> syn::Result<TokenStream> {
+    let err = |msg: String| syn::Error::new(span, msg);
     let mut files = Vec::new();
     walk(&root, "", &mut files)
         .map_err(|e| err(format!("routes!: can't read {}: {e}", root.display())))?;
@@ -412,6 +479,31 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
             Some((g, name.to_string()))
         })
         .collect();
+    // The tabs a layout names must be pages beside it.
+    for (g, layout) in tab_layouts.iter().enumerate() {
+        let here: Vec<&str> = tab_of
+            .iter()
+            .filter_map(|t| t.as_ref().filter(|(h, _)| *h == g).map(|(_, n)| n.as_str()))
+            .collect();
+        let mut seen = Vec::new();
+        for name in tab_names(&root.join(&layout.file)) {
+            if !here.contains(&name.as_str()) {
+                return Err(err(format!(
+                    "routes! in {rel}: {}: there is no page `{name}.rs` beside it for `.tab(\"{name}\", ..)`; \
+                     its pages are: {}",
+                    layout.file,
+                    here.join(", ")
+                )));
+            }
+            if seen.contains(&name) {
+                return Err(err(format!(
+                    "routes! in {rel}: {}: the tab `{name}` is given twice",
+                    layout.file
+                )));
+            }
+            seen.push(name);
+        }
+    }
     for (page, tab) in pages.iter().zip(&tab_of) {
         if tab.is_some() && page.segments.iter().any(|s| matches!(s, Segment::Param(_))) {
             return Err(err(format!(
@@ -928,6 +1020,71 @@ mod tests {
         assert!(!within(&archive.dir, "notes"));
         assert!(!within("notes-archive", "notes"));
         assert!(within("notes/[id]", "notes"));
+    }
+
+    /// Runs `routes!` over an app folder made of `files` (path, source).
+    fn expand_files(name: &str, files: &[(&str, &str)]) -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!("nilk-routes-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (path, source) in files {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, source).unwrap();
+        }
+        let out = expand_dir(root.clone(), "src/app", Span::call_site())
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+        std::fs::remove_dir_all(&root).unwrap();
+        out
+    }
+
+    const PAGE: &str = "pub fn Page() -> Widget { todo!() }";
+
+    fn tabs_app(name: &str, tabs: &str) -> Result<(), String> {
+        let layout = format!("pub fn tabs() -> TabLayout {{ {tabs} }}");
+        expand_files(
+            name,
+            &[
+                ("(tabs)/_layout.rs", &layout),
+                ("(tabs)/index.rs", PAGE),
+                ("(tabs)/settings.rs", PAGE),
+            ],
+        )
+    }
+
+    #[test]
+    fn tab_names_are_checked_against_the_pages() {
+        tabs_app(
+            "ok",
+            r#"TabLayout::new().tab("index", Tab::new()).tab("settings", Tab::new())"#,
+        )
+        .unwrap();
+        let typo = tabs_app(
+            "typo",
+            r#"TabLayout::new().tab("index", Tab::new()).tab("setings", Tab::new())"#,
+        )
+        .unwrap_err();
+        assert!(typo.contains("no page `setings.rs`"), "{typo}");
+        assert!(typo.contains("its pages are: index, settings"), "{typo}");
+        let twice = tabs_app(
+            "twice",
+            r#"TabLayout::new().tab("index", Tab::new()).tab("index", Tab::new())"#,
+        )
+        .unwrap_err();
+        assert!(twice.contains("given twice"), "{twice}");
+        // Through a `let`, and a name that isn't a literal: only literals are
+        // checked here.
+        tabs_app(
+            "let",
+            r#"let name = "nowhere"; let l = TabLayout::new().tab("settings", Tab::new()); l.tab(name, Tab::new())"#,
+        )
+        .unwrap();
+        let in_let = tabs_app(
+            "let-typo",
+            r#"let l = TabLayout::new().tab("nope", Tab::new()); l"#,
+        )
+        .unwrap_err();
+        assert!(in_let.contains("no page `nope.rs`"), "{in_let}");
     }
 
     fn error(list: &[&str]) -> String {
