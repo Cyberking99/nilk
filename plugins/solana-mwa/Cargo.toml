@@ -20,7 +20,7 @@ walletconnect = ["dep:nilk-walletconnect"]
 nilk.workspace = true
 nilk-web3.workspace = true
 nilk-secure-storage.workspace = true
-nilk-walletconnect = { path = "../walletconnect", version = "0.0.13", optional = true }
+nilk-walletconnect = { path = "../walletconnect", version = "0.0.14", optional = true }
 serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
