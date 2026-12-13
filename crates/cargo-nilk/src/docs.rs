@@ -14,7 +14,9 @@ pub struct DocPage {
     pub title: &'static str,
     /// The raw MDX source.
     pub mdx: &'static str,
-    /// Its file, relative to `docs/` here and to `site/src/docs/`.
+    /// Its file, relative to `docs/` here and to `site/src/docs/`. Read by
+    /// the test that keeps the copies in step.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub path: &'static str,
 }
 
