@@ -41,6 +41,7 @@ use crate::StackFit;
 use crate::backend::{EventKind, NodeId, NodeKind, PropValue, Transition};
 use crate::hooks::{self, provide_context, use_context, use_effect, use_hook, use_signal};
 use crate::layout::{Alignment, EdgeInsets, LayoutKind};
+use crate::link::{LinkResolver, go_to};
 use crate::reactive::Signal;
 use crate::vdom::{Command, queue_command};
 use crate::widget::{Event, Properties, Widget, component, element, flatten, key_string, props_of};
@@ -433,6 +434,25 @@ fn render_navigator<R: Clone + 'static>(p: NavProps<R>) -> Widget {
     let focus = surrounding_focus();
     let area = use_context::<Rc<Area>>();
     let reveal = use_context::<Rc<Reveal>>();
+
+    // Links below open their hrefs here if the deep-link parser takes them.
+    if let Some(parse) = p.deep_link.clone() {
+        let parent = use_context::<Rc<LinkResolver>>();
+        let reveal = reveal.clone();
+        provide_context(LinkResolver::new(
+            move |href, action| {
+                let Some(route) = parse(href).and_then(|mut routes| routes.pop()) else {
+                    return false;
+                };
+                go_to(nav, route, action);
+                if let Some(reveal) = &reveal {
+                    reveal.show();
+                }
+                true
+            },
+            parent,
+        ));
+    }
 
     // Back pops this navigator, if it is shown and can pop.
     let target = node.clone();

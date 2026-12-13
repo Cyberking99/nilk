@@ -100,6 +100,62 @@ fn EditForm() -> Widget {
 
 Back handlers of screens that aren't showing don't run.
 
+## Links
+
+`Link` opens a screen when it's tapped, without a handler of your own.
+Give it a typed route with `to`, or a path with `href`:
+
+```rust
+ui! {
+    Column(children: [
+        Link(to: { Route::Edit(3) }, child: Text("Edit note 3")),
+        Link(href: "/notes/3", child: Text("Open note 3")),
+        Link(href: "https://nilk.dev", child: Text("Website")),
+    ])
+}
+```
+
+`to` goes to the nearest navigator with that route type, like
+`use_navigator`. An `href` goes to the nearest navigator whose `deep_link`
+parser takes it, which shows the last route the parser returns. A nested
+navigator passes hrefs it doesn't know up to the one around it. Parse with
+`link_path`, so one parser takes `/notes/3` from a link and
+`notes://notes/3` from a deep link:
+
+```rust
+fn parse(url: &str) -> Option<Vec<Route>> {
+    let id = link_path(url).strip_prefix("/notes/")?.parse().ok()?;
+    Some(vec![Route::List, Route::Edit(id)])
+}
+
+ui! { Navigator(initial: Route::List, deep_link: parse, builder: screens) }
+```
+
+An `href` that no navigator takes but that has a scheme, such as `https:`
+or `mailto:`, opens outside the app through
+[nilk-url-launcher](/docs/plugins/url-launcher). Add that plugin to use such links.
+
+`replace: true` swaps the top screen instead of opening one on top.
+
+### as_child
+
+A link makes its child tappable by wrapping it. With `as_child: true`, it
+hands its tap to the child instead, so a `Button` stays a button:
+
+```rust
+ui! {
+    Link(href: "/settings", as_child: true, child: Button(label: "Settings"))
+}
+```
+
+- A `Button` or `GestureDetector` keeps its own handler. The link navigates
+  after it runs.
+- A disabled `Button` stays disabled.
+- Any other child is made tappable, as without `as_child`.
+- A component child works the same way, through what it renders.
+
+In `rsx!`: `<Link href="/settings" as_child><Button label="Settings" /></Link>`.
+
 ## Tabs
 
 `Tabs` shows one tab at a time, with a tab bar to switch between them.
