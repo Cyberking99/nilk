@@ -142,6 +142,18 @@ fn a_link_opens_its_note() {
 }
 
 #[test]
+fn a_link_to_a_missing_note_writes_a_new_one() {
+    let mut app = TestApp::opened_with(App::new(), "notes://edit/9");
+    let shape = app.shape();
+    assert!(shape.contains("Screen \"New note\" header\n"), "{shape}");
+    assert!(!shape.contains("Delete"), "{shape}");
+    let title = app.field(0);
+    app.type_text(title, "Found");
+    app.press_button("Save");
+    assert!(app.shape().contains("2 notes"), "{}", app.shape());
+}
+
+#[test]
 fn the_open_note_comes_back_after_process_death() {
     let saved = {
         let mut app = TestApp::new(App::new());

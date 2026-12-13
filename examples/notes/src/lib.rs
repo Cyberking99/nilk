@@ -166,17 +166,20 @@ pub fn NoteList() -> Widget {
     }
 }
 
-/// Edits note `id`, or writes a new one (`None`).
+/// Edits note `id`, or writes a new one (`None`, or no such note).
 #[component]
 pub fn Editor(id: Option<u32>) -> Widget {
+    let nav = use_navigator::<Route>();
+    let notes = use_context::<Notes>().expect("App provides the notes");
+    let saved = id.and_then(|id| notes.get(id));
+    // A link, or a stack restored after the notes were lost, can name a
+    // note that isn't there: write a new one instead.
+    let id = saved.as_ref().map(|n| n.id);
     use_screen_options(ScreenOptions::new().title(if id.is_some() {
         "Edit note"
     } else {
         "New note"
     }));
-    let nav = use_navigator::<Route>();
-    let notes = use_context::<Notes>().expect("App provides the notes");
-    let saved = id.and_then(|id| notes.get(id));
     let (title0, body0) = saved.map(|n| (n.title, n.body)).unwrap_or_default();
     let title = use_signal(|| title0.clone());
     let body = use_signal(|| body0.clone());
