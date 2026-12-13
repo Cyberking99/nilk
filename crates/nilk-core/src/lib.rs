@@ -28,6 +28,7 @@ mod navigation;
 pub mod plugin;
 mod reactive;
 mod rn;
+mod routing;
 mod scroll;
 pub mod stats;
 mod style;
@@ -74,6 +75,7 @@ pub use rn::{
     AlignItems, AlignSelf, FlatList, FlexDirection, FlexWrap, JustifyContent, Overflow, Position,
     Sides, Style, TextInput, TextStyleSource, TextTransform, View,
 };
+pub use routing::{TabLayout, TabPage, TabRegistry, tab_screen};
 pub use scroll::{ListView, ScrollController, SingleChildScrollView, use_scroll_controller};
 pub use style::{
     BlendMode, BorderRadius, ClipShape, Color, ColorFilter, Colors, PathVerb, ShapePath, StyleProp,

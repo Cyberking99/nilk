@@ -8,6 +8,12 @@
 //! src/app/notes/[id].rs     /notes/:id
 //! ```
 //!
+//! A `_layout.rs` defines `fn Layout(children: Widget)`: the one in the app
+//! folder wraps the whole `Router`, one in a folder wraps each page in it
+//! and below. One with `fn tabs() -> TabLayout` instead makes the pages
+//! beside it tabs of one screen; a link to one selects it. A `(group)`
+//! folder adds nothing to its pages' hrefs.
+//!
 //! Each page defines `fn Page`, a `#[component]` or a plain function, whose
 //! arguments are the page's `[params]` (any `FromStr + Display + Clone +
 //! PartialEq + Debug` type; a param the page doesn't take is a `String`).
@@ -46,27 +52,59 @@ pub struct PagePlan {
     pub module: Vec<String>,
     pub segments: Vec<Segment>,
     pub variant: String,
+    /// The folder it's in, relative and `/`-separated: `notes`, or `` at the
+    /// top.
+    pub dir: String,
 }
+
+/// A `_layout.rs`: it wraps the pages in its folder and below.
+#[derive(Debug, PartialEq)]
+pub struct LayoutPlan {
+    pub file: String,
+    pub module: Vec<String>,
+    /// Its folder, as [`PagePlan::dir`].
+    pub dir: String,
+}
+
+/// The module name of a layout file.
+const LAYOUT_MODULE: &str = "layout_";
 
 /// Plans the pages for `files`, the `.rs` files below the app folder as
 /// `/`-separated relative paths. Errors name the file.
-pub fn plan(files: &[String]) -> Result<Vec<PagePlan>, String> {
+pub fn plan(files: &[String]) -> Result<(Vec<PagePlan>, Vec<LayoutPlan>), String> {
     let mut pages = Vec::new();
+    let mut layouts = Vec::new();
     for file in files {
         let parts: Vec<&str> = file.split('/').collect();
         let (dirs, last) = parts.split_at(parts.len() - 1);
         let stem = last[0]
             .strip_suffix(".rs")
             .ok_or_else(|| format!("{file}: pages are .rs files"))?;
+        let dir = dirs.join("/");
         let mut segments = Vec::new();
         let mut module = Vec::new();
-        for (i, &part) in dirs.iter().chain([&stem]).enumerate() {
-            if i == dirs.len() && part == "index" {
-                module.push("index".to_string());
-                continue;
-            }
+        for &part in dirs {
             let (segment, name) = segment(part).map_err(|e| format!("{file}: {e}"))?;
-            segments.push(segment);
+            segments.extend(segment);
+            module.push(name);
+        }
+        if stem == "_layout" {
+            module.push(LAYOUT_MODULE.into());
+            layouts.push(LayoutPlan {
+                file: file.clone(),
+                module,
+                dir,
+            });
+            continue;
+        }
+        if stem == "index" {
+            module.push("index".into());
+        } else {
+            if stem.starts_with('(') {
+                return Err(format!("{file}: a group is a folder, like `(tabs)/`"));
+            }
+            let (segment, name) = segment(stem).map_err(|e| format!("{file}: {e}"))?;
+            segments.extend(segment);
             module.push(name);
         }
         let variant = if segments.is_empty() {
@@ -84,7 +122,17 @@ pub fn plan(files: &[String]) -> Result<Vec<PagePlan>, String> {
             module,
             segments,
             variant,
+            dir,
         });
+    }
+    for layout in &layouts {
+        let inside = |p: &PagePlan| within(&p.dir, &layout.dir);
+        if !pages.iter().any(inside) {
+            return Err(format!(
+                "{}: there are no pages beside it to wrap",
+                layout.file
+            ));
+        }
     }
     pages.sort_by(|a, b| a.segments.cmp(&b.segments));
 
@@ -120,7 +168,16 @@ pub fn plan(files: &[String]) -> Result<Vec<PagePlan>, String> {
             }
         }
     }
-    Ok(pages)
+    Ok((pages, layouts))
+}
+
+/// Whether folder `dir` is `outer` or inside it.
+fn within(dir: &str, outer: &str) -> bool {
+    outer.is_empty()
+        || dir == outer
+        || dir
+            .strip_prefix(outer)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// Whether two hrefs match the same paths: same length, same statics, a
@@ -134,8 +191,17 @@ fn same_shape(a: &[Segment], b: &[Segment]) -> bool {
         })
 }
 
-/// A file or folder name as a segment, and its module name.
-fn segment(part: &str) -> Result<(Segment, String), String> {
+/// A file or folder name as a segment (none for a group), and its module
+/// name.
+fn segment(part: &str) -> Result<(Option<Segment>, String), String> {
+    if let Some(inner) = part.strip_prefix('(').and_then(|p| p.strip_suffix(')')) {
+        if !is_name(inner) {
+            return Err(format!(
+                "`{part}`: use lowercase letters, digits, `-` and `_` in group names"
+            ));
+        }
+        return Ok((None, format!("group_{}", inner.replace('-', "_"))));
+    }
     if let Some(inner) = part.strip_prefix('[').and_then(|p| p.strip_suffix(']')) {
         if inner.starts_with("...") {
             return Err(format!("`{part}`: catch-all routes aren't supported yet"));
@@ -145,18 +211,19 @@ fn segment(part: &str) -> Result<(Segment, String), String> {
                 "`{part}`: a param's name must be a Rust identifier, like `[id]`"
             ));
         }
-        return Ok((Segment::Param(inner.into()), format!("param_{inner}")));
+        return Ok((Some(Segment::Param(inner.into())), format!("param_{inner}")));
     }
-    if part.starts_with('_') || part.starts_with('(') {
+    if part.starts_with('_') {
         return Err(format!(
-            "`{part}`: names starting with `_` or `(` are kept for layouts and groups, which aren't supported yet"
+            "`{part}`: names starting with `_` are kept; the only one is `_layout.rs`"
         ));
     }
-    if part.is_empty()
-        || !part
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
-    {
+    if part.starts_with('(') {
+        return Err(format!(
+            "`{part}`: a group's name is in brackets, like `(tabs)`"
+        ));
+    }
+    if !is_name(part) {
         return Err(format!(
             "`{part}`: use lowercase letters, digits, `-` and `_` in page names"
         ));
@@ -165,7 +232,14 @@ fn segment(part: &str) -> Result<(Segment, String), String> {
     if module.starts_with(|c: char| c.is_ascii_digit()) {
         module.insert(0, '_');
     }
-    Ok((Segment::Static(part.into()), module))
+    Ok((Some(Segment::Static(part.into())), module))
+}
+
+fn is_name(part: &str) -> bool {
+    !part.is_empty()
+        && part
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
 fn is_ident(s: &str) -> bool {
@@ -227,6 +301,55 @@ fn page_fn(path: &Path, rel: &str) -> Result<PageFn, String> {
     Ok(PageFn { component, args })
 }
 
+/// What a `_layout.rs` is.
+#[derive(Clone, Copy, PartialEq)]
+enum LayoutKind {
+    /// `fn Layout(children: Widget)`; whether it's a `#[component]`.
+    Wrap(bool),
+    /// `fn tabs() -> TabLayout`: its folder's pages are tabs.
+    Tabs,
+}
+
+fn layout_fn(path: &Path, rel: &str) -> Result<LayoutKind, String> {
+    let source = std::fs::read_to_string(path).map_err(|e| format!("{rel}: can't read it: {e}"))?;
+    let file = syn::parse_file(&source).map_err(|e| format!("{rel}: {e}"))?;
+    let usage = "a layout needs `pub fn Layout(children: Widget) -> Widget`, \
+        or `pub fn tabs() -> TabLayout` for tabs";
+    let find = |name: &str| {
+        file.items.iter().find_map(|item| match item {
+            Item::Fn(f) if f.sig.ident == name => Some(f),
+            _ => None,
+        })
+    };
+    let (wrap, tabs) = (find("Layout"), find("tabs"));
+    if wrap.is_some() && tabs.is_some() {
+        return Err(format!(
+            "{rel}: a layout is `Layout` or `tabs`, not both; wrap the tabs in a layout one folder up"
+        ));
+    }
+    if let Some(tabs) = tabs {
+        if !tabs.sig.inputs.is_empty() {
+            return Err(format!("{rel}: `tabs` takes no arguments"));
+        }
+        return Ok(LayoutKind::Tabs);
+    }
+    let f = wrap.ok_or_else(|| format!("{rel}: {usage}"))?;
+    let args: Vec<_> = f.sig.inputs.iter().collect();
+    let takes_children = matches!(
+        args.as_slice(),
+        [FnArg::Typed(arg)] if matches!(&*arg.pat, Pat::Ident(p) if p.ident == "children")
+    );
+    if !takes_children {
+        return Err(format!("{rel}: {usage}"));
+    }
+    Ok(LayoutKind::Wrap(f.attrs.iter().any(|a| {
+        a.path()
+            .segments
+            .last()
+            .is_some_and(|s| s.ident == "component")
+    })))
+}
+
 /// Every `.rs` file below `dir`, relative and `/`-separated, sorted.
 fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) -> std::io::Result<()> {
     let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
@@ -266,7 +389,37 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
     let mut files = Vec::new();
     walk(&root, "", &mut files)
         .map_err(|e| err(format!("routes!: can't read {}: {e}", root.display())))?;
-    let pages = plan(&files).map_err(|e| err(format!("routes! in {rel}: {e}")))?;
+    let (pages, layouts) = plan(&files).map_err(|e| err(format!("routes! in {rel}: {e}")))?;
+    let mut kinds = Vec::new();
+    for layout in &layouts {
+        kinds.push(
+            layout_fn(&root.join(&layout.file), &format!("{rel}/{}", layout.file)).map_err(err)?,
+        );
+    }
+    // The tabs layouts, and for each page the tabs it is one of, by index
+    // among them, and its name there.
+    let tab_layouts: Vec<&LayoutPlan> = layouts
+        .iter()
+        .zip(&kinds)
+        .filter(|(_, k)| **k == LayoutKind::Tabs)
+        .map(|(l, _)| l)
+        .collect();
+    let tab_of: Vec<Option<(usize, String)>> = pages
+        .iter()
+        .map(|p| {
+            let g = tab_layouts.iter().position(|l| l.dir == p.dir)?;
+            let name = p.file.rsplit('/').next()?.trim_end_matches(".rs");
+            Some((g, name.to_string()))
+        })
+        .collect();
+    for (page, tab) in pages.iter().zip(&tab_of) {
+        if tab.is_some() && page.segments.iter().any(|s| matches!(s, Segment::Param(_))) {
+            return Err(err(format!(
+                "routes! in {rel}: {}: a tab can't take params; put it in a folder below the tabs",
+                page.file
+            )));
+        }
+    }
     let mut fns = Vec::new();
     for page in &pages {
         fns.push(page_fn(&root.join(&page.file), &format!("{rel}/{}", page.file)).map_err(err)?);
@@ -318,7 +471,17 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
             .filter(|n| is_ident(n))
             .unwrap_or_else(|| "app".into())
     );
-    let modules = module_tree(&root, &pages);
+    let modules = module_tree(
+        &root,
+        pages
+            .iter()
+            .map(|p| (&p.module, &p.file))
+            .chain(layouts.iter().map(|l| (&l.module, &l.file))),
+    );
+    let layout_path = |l: &LayoutPlan| {
+        let module = l.module.iter().map(|m| format_ident!("{m}"));
+        quote!(#app::#(#module)::*::Layout)
+    };
 
     let variants: Vec<Ident> = pages
         .iter()
@@ -402,15 +565,35 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
         .zip(&params)
         .map(|((page, v), ps)| {
             let pat = bind(v, ps);
-            let above = pages
-                .iter()
-                .zip(&variants)
-                .zip(&params)
-                .filter(|((a, _), _)| {
-                    a.segments.len() < page.segments.len()
-                        && a.segments[..] == page.segments[..a.segments.len()]
+            let mut chain: Vec<usize> = (0..pages.len())
+                .filter(|&a| {
+                    let a = &pages[a].segments;
+                    a.len() < page.segments.len() && a[..] == page.segments[..a.len()]
                 })
-                .map(|((_, av), aps)| {
+                .collect();
+            chain.sort_by_key(|&a| pages[a].segments.len());
+            let me = pages
+                .iter()
+                .position(|p| std::ptr::eq(p, page))
+                .expect("a page");
+            // One screen per tabs layout: the last of its tabs.
+            let mut later: Vec<usize> = tab_of[me].iter().map(|(g, _)| *g).collect();
+            let mut kept = Vec::new();
+            for &a in chain.iter().rev() {
+                match &tab_of[a] {
+                    Some((g, _)) if later.contains(g) => {}
+                    Some((g, _)) => {
+                        later.push(*g);
+                        kept.push(a);
+                    }
+                    None => kept.push(a),
+                }
+            }
+            kept.reverse();
+            let above = kept
+                .into_iter()
+                .map(|a| (&variants[a], &params[a]))
+                .map(|(av, aps)| {
                     if aps.is_empty() {
                         quote!(Route::#av)
                     } else {
@@ -421,16 +604,14 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
             quote!(#pat => ::std::vec![#(#above,)* self.clone()])
         });
 
-    let screens = pages
+    // Each page's widget, borrowing its params.
+    let page_widgets: Vec<TokenStream> = pages
         .iter()
-        .zip(&variants)
-        .zip(&params)
         .zip(&fns)
-        .map(|(((page, v), ps), f)| {
-            let pat = bind(v, ps);
+        .map(|(page, f)| {
             let module = page.module.iter().map(|m| format_ident!("{m}"));
             let path = quote!(#app::#(#module)::*::Page);
-            let screen = if f.component {
+            if f.component {
                 let setters = f.args.iter().map(|(n, _)| quote!(.#n(#n.clone())));
                 quote!(::nilk::Widget::from(#path::new() #(#setters)*))
             } else {
@@ -440,8 +621,93 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
                     #(#clones)*
                     ::nilk::component_fn(move || ::nilk::Widget::from(#path(#(#args),*)))
                 })
+            }
+        })
+        .collect();
+
+    let screens = pages
+        .iter()
+        .zip(&variants)
+        .zip(&params)
+        .zip(&tab_of)
+        .enumerate()
+        .map(|(i, (((page, v), ps), tab))| {
+            let pat = bind(v, ps);
+            let screen = match tab {
+                None => page_widgets[i].clone(),
+                // The tabs screen, showing this tab.
+                Some((g, name)) => {
+                    let tabs = tab_layouts[*g];
+                    let module = tabs.module.iter().map(|m| format_ident!("{m}"));
+                    let siblings = pages
+                        .iter()
+                        .zip(&tab_of)
+                        .zip(&page_widgets)
+                        .filter(|((_, t), _)| t.as_ref().is_some_and(|(h, _)| h == g))
+                        .map(|((_, t), w)| {
+                            let n = &t.as_ref().expect("a tab").1;
+                            quote! {
+                                (#n, ::std::rc::Rc::new(|| #w) as ::std::rc::Rc<dyn Fn() -> ::nilk::Widget>)
+                            }
+                        });
+                    let g = *g;
+                    quote!(::nilk::__private::tab_screen(
+                        #app::#(#module)::*::tabs(),
+                        ::std::vec![#(#siblings),*],
+                        #name,
+                        __tabs[#g].clone(),
+                    ))
+                }
             };
+            // Wrapped in the layouts of its folders, innermost first.
+            let mut around: Vec<(&LayoutPlan, bool)> = layouts
+                .iter()
+                .zip(&kinds)
+                .filter_map(|(l, k)| match k {
+                    LayoutKind::Wrap(component) => Some((l, *component)),
+                    LayoutKind::Tabs => None,
+                })
+                .filter(|(l, _)| !l.dir.is_empty() && within(&page.dir, &l.dir))
+                .collect();
+            around.sort_by_key(|(l, _)| std::cmp::Reverse(l.dir.len()));
+            let mut screen = screen;
+            for (layout, component) in around {
+                let path = layout_path(layout);
+                screen = if component {
+                    quote!(::nilk::Widget::from(#path::new().children([#screen])))
+                } else {
+                    let clones = ps.iter().map(|(n, _)| quote!(let #n = #n.clone();));
+                    quote!({
+                        #(#clones)*
+                        ::nilk::component_fn(move || ::nilk::Widget::from(#path(#screen)))
+                    })
+                };
+            }
             quote!(#pat => #screen)
+        });
+
+    // The root layout wraps the whole navigator.
+    let router = quote!(__router);
+    let wrapped = match layouts.iter().zip(&kinds).find(|(l, _)| l.dir.is_empty()) {
+        None | Some((_, LayoutKind::Tabs)) => router,
+        Some((layout, LayoutKind::Wrap(true))) => {
+            let path = layout_path(layout);
+            quote!(::nilk::Widget::from(#path::new().children([#router])))
+        }
+        Some((layout, LayoutKind::Wrap(false))) => {
+            let path = layout_path(layout);
+            quote!(::nilk::Widget::from(#path(#router)))
+        }
+    };
+    let tab_count = tab_layouts.len();
+    let tab_arms = variants
+        .iter()
+        .zip(&params)
+        .zip(&tab_of)
+        .filter_map(|((v, ps), tab)| {
+            let (g, name) = tab.as_ref()?;
+            let pat = bind(v, ps);
+            Some(quote!(#pat => ::std::option::Option::Some((#g, #name))))
         });
 
     Ok(quote! {
@@ -475,6 +741,16 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
             pub fn stack(&self) -> ::std::vec::Vec<Route> {
                 match self { #(#stacks),* }
             }
+
+            /// The tabs layout this page is a tab of, and its name there.
+            #[doc(hidden)]
+            pub fn __tab(&self) -> ::std::option::Option<(usize, &'static str)> {
+                #[allow(unreachable_patterns)]
+                match self {
+                    #(#tab_arms,)*
+                    _ => ::std::option::Option::None,
+                }
+            }
         }
 
         impl ::std::fmt::Display for Route {
@@ -490,35 +766,61 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
             #[props(default)]
             header: bool,
         ) -> ::nilk::Widget {
-            ::nilk::Widget::from(
+            let __tabs: ::std::vec::Vec<::nilk::__private::TabRegistry> =
+                ::nilk::use_hook(|| ::std::vec![::std::default::Default::default(); #tab_count]);
+            let __links = __tabs.clone();
+            let __router = ::nilk::Widget::from(
                 ::nilk::Navigator::new()
                     .initial(Route::Index)
                     .header(header)
                     .deep_link(|url: &str| Route::from_href(url).map(|r| r.stack()))
-                    .builder(|route: &Route| -> ::nilk::Widget {
+                    // A link to a tab goes back to its tabs and selects it.
+                    .open_link(move |nav, route: Route, replace| {
+                        if let ::std::option::Option::Some((g, name)) = route.__tab() {
+                            let routes = nav.routes();
+                            let at = routes
+                                .iter()
+                                .rposition(|r| r.__tab().is_some_and(|(h, _)| h == g));
+                            if let ::std::option::Option::Some(at) = at {
+                                for _ in at + 1..routes.len() {
+                                    nav.pop();
+                                }
+                                if __links[g].select(name) {
+                                    return;
+                                }
+                            }
+                        }
+                        if replace { nav.replace(route) } else { nav.push(route) }
+                    })
+                    .builder(move |route: &Route| -> ::nilk::Widget {
                         #[allow(unused_variables, clippy::redundant_clone)]
                         match route { #(#screens),* }
                     }),
-            )
+            );
+            #wrapped
         }
     })
 }
 
-/// `pub mod notes { #[path = ".."] pub mod index; .. }` for the pages.
-fn module_tree(root: &Path, pages: &[PagePlan]) -> TokenStream {
+/// `pub mod notes { #[path = ".."] pub mod index; .. }` for the pages and
+/// layouts: `(module path, file)`.
+fn module_tree<'a>(
+    root: &Path,
+    files: impl Iterator<Item = (&'a Vec<String>, &'a String)>,
+) -> TokenStream {
     #[derive(Default)]
     struct Node {
         files: Vec<(String, PathBuf)>,
         dirs: BTreeMap<String, Node>,
     }
     let mut tree = Node::default();
-    for page in pages {
-        let (last, dirs) = page.module.split_last().expect("a page has a module");
+    for (module, file) in files {
+        let (last, dirs) = module.split_last().expect("a file has a module");
         let mut node = &mut tree;
         for d in dirs {
             node = node.dirs.entry(d.clone()).or_default();
         }
-        node.files.push((last.clone(), root.join(&page.file)));
+        node.files.push((last.clone(), root.join(file)));
     }
     fn emit(node: &Node) -> TokenStream {
         let files = node.files.iter().map(|(name, path)| {
@@ -547,6 +849,7 @@ mod tests {
     fn shapes(list: &[&str]) -> Vec<(String, String)> {
         plan(&files(list))
             .unwrap()
+            .0
             .into_iter()
             .map(|p| (p.variant, p.module.join("::")))
             .collect()
@@ -576,7 +879,7 @@ mod tests {
 
     #[test]
     fn params_are_folders_too() {
-        let pages = plan(&files(&["index.rs", "users/[user]/posts/[post].rs"])).unwrap();
+        let (pages, _) = plan(&files(&["index.rs", "users/[user]/posts/[post].rs"])).unwrap();
         assert_eq!(pages[1].variant, "UsersUserPostsPost");
         assert_eq!(
             pages[1].segments,
@@ -589,6 +892,44 @@ mod tests {
         );
     }
 
+    #[test]
+    fn groups_add_no_segment() {
+        assert_eq!(
+            shapes(&["(tabs)/index.rs", "(tabs)/settings.rs", "(auth)/sign-in.rs"]),
+            [
+                ("Index".into(), "group_tabs::index".into()),
+                ("Settings".into(), "group_tabs::settings".into()),
+                ("SignIn".into(), "group_auth::sign_in".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn layouts_wrap_their_folder() {
+        let (pages, layouts) = plan(&files(&[
+            "_layout.rs",
+            "index.rs",
+            "notes/_layout.rs",
+            "notes/[id].rs",
+            "notes-archive.rs",
+        ]))
+        .unwrap();
+        let dirs: Vec<_> = layouts
+            .iter()
+            .map(|l| (l.dir.as_str(), l.module.join("::")))
+            .collect();
+        assert_eq!(
+            dirs,
+            [("", "layout_".into()), ("notes", "notes::layout_".into())]
+        );
+        let notes = pages.iter().find(|p| p.variant == "NotesId").unwrap();
+        assert!(within(&notes.dir, "notes"));
+        let archive = pages.iter().find(|p| p.variant == "NotesArchive").unwrap();
+        assert!(!within(&archive.dir, "notes"));
+        assert!(!within("notes-archive", "notes"));
+        assert!(within("notes/[id]", "notes"));
+    }
+
     fn error(list: &[&str]) -> String {
         plan(&files(list)).unwrap_err()
     }
@@ -599,8 +940,11 @@ mod tests {
         assert!(error(&["index.rs", "a/[x].rs", "a/[y].rs"]).contains("match the same hrefs"));
         assert!(error(&["index.rs", "notes.rs", "notes/[id].rs"]).contains("notes/index.rs"));
         assert!(error(&["index.rs", "[...rest].rs"]).contains("catch-all"));
-        assert!(error(&["index.rs", "_layout.rs"]).contains("layouts"));
-        assert!(error(&["index.rs", "(tabs)/home.rs"]).contains("groups"));
+        assert!(error(&["index.rs", "_other.rs"]).contains("_layout.rs"));
+        assert!(error(&["index.rs", "(Tabs)/home.rs"]).contains("group names"));
+        assert!(error(&["index.rs", "(tabs).rs"]).contains("a group is a folder"));
+        assert!(error(&["index.rs", "a/_layout.rs"]).contains("no pages"));
+        assert!(error(&["index.rs", "(a)/x.rs", "(b)/x.rs"]).contains("both make Route::X"));
         assert!(error(&["index.rs", "About.rs"]).contains("lowercase"));
         assert!(error(&["index.rs", "[Id].rs"]).contains("identifier"));
         assert!(error(&["index.rs", "a-b.rs", "a_b.rs"]).contains("Route::AB"));
