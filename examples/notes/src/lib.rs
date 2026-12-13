@@ -1,9 +1,11 @@
-//! Notes: stack navigation with `Navigator`. A list of notes, and an
-//! editor pushed on top of it. The notes live in a signal shared through
-//! context; leaving the editor with unsaved changes asks first, whether
-//! with its Back button or the system back button.
+//! Notes: native navigation. A tab bar with the notes and an About tab.
+//! The notes tab is a `Navigator` with the platform's header: a note's
+//! editor is pushed for a result, a new note is presented as a modal, back
+//! asks before dropping edits, `notes://edit/<id>` opens a note, and the
+//! open screens come back after Android stops the app.
 
 use nilk::prelude::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Note {
@@ -12,11 +14,29 @@ pub struct Note {
     pub body: String,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+/// Serializable for `saved`, which keeps the stack's routes.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Route {
     List,
-    /// Edit a note, or write a new one (`None`).
-    Edit(Option<u32>),
+    Edit(u32),
+    /// A new note, presented as a modal.
+    New,
+}
+
+/// What the editor did: its result, which the list confirms.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Edited {
+    Saved,
+    Deleted,
+}
+
+impl Edited {
+    fn message(self) -> &'static str {
+        match self {
+            Edited::Saved => "Note saved.",
+            Edited::Deleted => "Note deleted.",
+        }
+    }
 }
 
 /// The notes, for every screen (see `provide_context`).
@@ -48,21 +68,17 @@ impl Notes {
     }
 }
 
-const INK: Color = Color::new(0xFF1F_1F1F);
-const MUTED: Color = Color::new(0xFF75_7575);
-
-fn heading() -> TextStyle {
-    TextStyle::new()
-        .font_size(26)
-        .font_weight(FontWeight::BOLD)
-        .color(INK)
+/// `notes://edit/<id>`: that note's editor, over the list.
+pub fn parse_link(url: &str) -> Option<Vec<Route>> {
+    let id = url.strip_prefix("notes://edit/")?.parse().ok()?;
+    Some(vec![Route::List, Route::Edit(id)])
 }
 
+// No colour on the main text: the theme's follows dark mode.
+const MUTED: Color = Color::new(0xFF75_7575);
+
 fn note_title() -> TextStyle {
-    TextStyle::new()
-        .font_size(17)
-        .font_weight(FontWeight::W600)
-        .color(INK)
+    TextStyle::new().font_size(17).font_weight(FontWeight::W600)
 }
 
 fn preview() -> TextStyle {
@@ -80,18 +96,31 @@ pub fn App() -> Widget {
     });
     provide_context(Notes(notes));
     ui! {
-        Navigator(initial: Route::List, builder: |route: &Route| match route {
-            Route::List => ui! { NoteList() },
-            Route::Edit(Some(id)) => ui! { Editor(id: *id) },
-            Route::Edit(None) => ui! { Editor() },
-        })
+        Tabs(children: [
+            Tab(title: "Notes", child: Navigator(
+                initial: Route::List,
+                header: true,
+                deep_link: parse_link,
+                saved: "notes",
+                builder: |route: &Route| match route {
+                    Route::List => ui! { NoteList() },
+                    Route::Edit(id) => ui! { Editor(id: *id) },
+                    Route::New => ui! { Editor() },
+                },
+            )),
+            Tab(title: "About", child: About()),
+        ])
     }
 }
 
 #[component]
 pub fn NoteList() -> Widget {
+    use_screen_options(ScreenOptions::new().title("Notes"));
     let nav = use_navigator::<Route>();
     let notes = use_context::<Notes>().expect("App provides the notes");
+    // Back from the editor gives `None`, which clears the confirmation.
+    let edited = use_signal(|| None::<Edited>);
+    let report = move |result: Option<Edited>| edited.set(result);
     let all = notes.0.get();
     let count = all.len();
     ui! {
@@ -100,10 +129,14 @@ pub fn NoteList() -> Widget {
             spacing: 12,
             children: [
                 Row(main_axis_alignment: MainAxisAlignment::SpaceBetween, children: [
-                    Text("Notes", style: heading()),
-                    Button(label: "New", on_pressed: move |_| nav.push(Route::Edit(None))),
+                    Text("{count} notes", style: preview()),
+                    Button(label: "New", on_pressed: move |_| {
+                        spawn_then(nav.present_for_result::<Edited>(Route::New), report);
+                    }),
                 ]),
-                Text("{count} notes", style: preview()),
+                if let Some(done) = edited() {
+                    Text(done.message())
+                },
                 Expanded(child: ListView(
                     item_count: count,
                     item_builder: move |i| {
@@ -113,7 +146,9 @@ pub fn NoteList() -> Widget {
                         ui! {
                             GestureDetector(
                                 key: id,
-                                on_tap: move |_| nav.push(Route::Edit(Some(id))),
+                                on_tap: move |_| {
+                                    spawn_then(nav.push_for_result::<Edited>(Route::Edit(id)), report);
+                                },
                                 child: Padding(padding: EdgeInsets::symmetric(0, 10), child: Column(
                                     cross_axis_alignment: CrossAxisAlignment::Start,
                                     spacing: 2,
@@ -131,17 +166,27 @@ pub fn NoteList() -> Widget {
     }
 }
 
+/// Edits note `id`, or writes a new one (`None`, or no such note).
 #[component]
 pub fn Editor(id: Option<u32>) -> Widget {
     let nav = use_navigator::<Route>();
     let notes = use_context::<Notes>().expect("App provides the notes");
     let saved = id.and_then(|id| notes.get(id));
+    // A link, or a stack restored after the notes were lost, can name a
+    // note that isn't there: write a new one instead.
+    let id = saved.as_ref().map(|n| n.id);
+    use_screen_options(ScreenOptions::new().title(if id.is_some() {
+        "Edit note"
+    } else {
+        "New note"
+    }));
     let (title0, body0) = saved.map(|n| (n.title, n.body)).unwrap_or_default();
     let title = use_signal(|| title0.clone());
     let body = use_signal(|| body0.clone());
     let asking = use_signal(|| false);
 
-    // Back (the button below, or the system's) asks before losing edits.
+    // Every back (the header's, the system's, the gesture) comes here
+    // first, and asks before losing edits.
     let dirty = use_memo(move || title() != title0 || body() != body0);
     use_back_handler(move || {
         if dirty() && !asking() {
@@ -151,21 +196,9 @@ pub fn Editor(id: Option<u32>) -> Widget {
             false
         }
     });
-    let back = move |_| {
-        if dirty() {
-            asking.set(true);
-        } else {
-            nav.pop();
-        }
-    };
     let save = move |_| {
         notes.save(id, title.peek(), body.peek());
-        nav.pop();
-    };
-    let heading_text = if id.is_some() {
-        "Edit note"
-    } else {
-        "New note"
+        nav.pop_with(Edited::Saved);
     };
 
     ui! {
@@ -173,11 +206,6 @@ pub fn Editor(id: Option<u32>) -> Widget {
             cross_axis_alignment: CrossAxisAlignment::Stretch,
             spacing: 12,
             children: [
-                Row(spacing: 8, children: [
-                    Button(label: "Back", on_pressed: back),
-                    Expanded(child: Text(heading_text, style: heading())),
-                    Button(label: "Save", enabled: dirty() && !title().trim().is_empty(), on_pressed: save),
-                ]),
                 if asking() {
                     Row(spacing: 8, children: [
                         Expanded(child: Text("Discard your changes?", style: preview())),
@@ -196,12 +224,30 @@ pub fn Editor(id: Option<u32>) -> Widget {
                     max_lines: 8,
                     decoration: InputDecoration::new().hint_text("Write something"),
                 ),
-                if let Some(id) = id {
-                    Button(label: "Delete", on_pressed: move |_| {
-                        notes.delete(id);
-                        nav.pop();
-                    })
-                },
+                Row(main_axis_alignment: MainAxisAlignment::End, spacing: 8, children: [
+                    if let Some(id) = id {
+                        Button(label: "Delete", on_pressed: move |_| {
+                            notes.delete(id);
+                            nav.pop_with(Edited::Deleted);
+                        })
+                    },
+                    Button(label: "Save", enabled: dirty() && !title().trim().is_empty(), on_pressed: save),
+                ]),
+            ],
+        )))
+    }
+}
+
+#[component]
+pub fn About() -> Widget {
+    ui! {
+        SafeArea(child: Padding(padding: EdgeInsets::all(16), child: Column(
+            cross_axis_alignment: CrossAxisAlignment::Start,
+            spacing: 12,
+            children: [
+                Text("Nilk notes", style: note_title()),
+                Text("A demo of native navigation: a header, results, a modal, back handling, tabs and deep links.", style: preview()),
+                Text("notes://edit/1 opens the first note.", style: preview()),
             ],
         )))
     }
