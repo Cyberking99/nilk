@@ -1,0 +1,198 @@
+# Navigation
+
+A `Navigator` is a stack of screens. Routes are a type of your own,
+usually an enum, so a screen can't be opened with the wrong parameters:
+
+```rust
+#[derive(Clone, PartialEq)]
+enum Route {
+    List,
+    Edit(u32),
+}
+
+#[component]
+fn App() -> Widget {
+    ui! {
+        Navigator(initial: Route::List, builder: |route: &Route| match route {
+            Route::List => ui! { NoteList() },
+            Route::Edit(id) => ui! { Editor(id: *id) },
+        })
+    }
+}
+
+#[component]
+fn NoteList() -> Widget {
+    let nav = use_navigator::<Route>();
+    ui! { Button(label: "Open", on_pressed: move |_| nav.push(Route::Edit(1))) }
+}
+
+#[component]
+fn Editor(id: u32) -> Widget {
+    let nav = use_navigator::<Route>();
+    ui! {
+        Column(children: [
+            Text("Note {id}"),
+            Button(label: "Back", on_pressed: move |_| { nav.pop(); }),
+        ])
+    }
+}
+```
+
+In `rsx!`:
+`<Navigator initial={Route::List} builder={|route: &Route| ..} />`.
+
+## Moving between screens
+
+`use_navigator::<R>()` finds the nearest navigator whose routes are of
+type `R`. It returns a `Copy` handle with:
+
+| | |
+|---|---|
+| `push(route)` | Opens a screen on top. |
+| `pop()` | Closes the top screen. On the last screen it does nothing and returns `false`. |
+| `can_pop()` | Whether there is a screen to go back to. |
+| `replace(route)` | Swaps the top screen for another. |
+| `pop_to_root()` | Goes back to the first screen. |
+| `current()`, `routes()` | The top route, and the whole stack. Reactive. |
+
+Navigators nest, a stack of tabs inside the app's main stack say. Each
+`use_navigator` finds the nearest one with its route type.
+
+## Screens keep their state
+
+Every screen on the stack stays mounted, with its signals, scroll positions
+and text fields. Only the top one is shown, so going back shows the
+previous screen as it was, without rebuilding it.
+
+To share data between screens, keep it above the navigator and provide it
+with a context (see [State](/docs/state#context)): a list screen and its
+editor can then read and write the same notes.
+
+## The back button
+
+Android's back button and back gesture pop the innermost navigator that
+can pop. When nothing can, the app goes to the background as usual.
+
+`use_back_handler` lets a screen act first. Return `true` to stop the pop,
+for example to ask before throwing away a form:
+
+```rust
+#[component]
+fn EditForm() -> Widget {
+    let mut dirty = use_signal(|| false);
+    let mut asking = use_signal(|| false);
+    use_back_handler(move || {
+        if dirty() && !asking() {
+            asking.set(true);
+            true // handled: don't pop
+        } else {
+            false
+        }
+    });
+    ui! {
+        Column(children: [
+            Button(label: "Edit", on_pressed: move |_| dirty.set(true)),
+            if asking() { Text("Discard your changes? Press back again.") },
+        ])
+    }
+}
+```
+
+Back handlers of screens that aren't showing don't run.
+
+## Links
+
+`Link` opens a screen when it's tapped, without a handler of your own.
+Give it a typed route with `to`, or a path with `href`:
+
+```rust
+ui! {
+    Column(children: [
+        Link(to: { Route::Edit(3) }, child: Text("Edit note 3")),
+        Link(href: "/notes/3", child: Text("Open note 3")),
+        Link(href: "https://nilk.dev", child: Text("Website")),
+    ])
+}
+```
+
+`to` goes to the nearest navigator with that route type, like
+`use_navigator`. An `href` goes to the nearest navigator whose `deep_link`
+parser takes it, which shows the last route the parser returns. A nested
+navigator passes hrefs it doesn't know up to the one around it. Parse with
+`link_path`, so one parser takes `/notes/3` from a link and
+`notes://notes/3` from a deep link:
+
+```rust
+fn parse(url: &str) -> Option<Vec<Route>> {
+    let id = link_path(url).strip_prefix("/notes/")?.parse().ok()?;
+    Some(vec![Route::List, Route::Edit(id)])
+}
+
+ui! { Navigator(initial: Route::List, deep_link: parse, builder: screens) }
+```
+
+An `href` that no navigator takes but that has a scheme, such as `https:`
+or `mailto:`, opens outside the app through
+[nilk-url-launcher](/docs/plugins/url-launcher). Add that plugin to use such links.
+
+`replace: true` swaps the top screen instead of opening one on top.
+
+### as_child
+
+A link makes its child tappable by wrapping it. With `as_child: true`, it
+hands its tap to the child instead, so a `Button` stays a button:
+
+```rust
+ui! {
+    Link(href: "/settings", as_child: true, child: Button(label: "Settings"))
+}
+```
+
+- A `Button` or `GestureDetector` keeps its own handler. The link navigates
+  after it runs.
+- A disabled `Button` stays disabled.
+- Any other child is made tappable, as without `as_child`.
+- A component child works the same way, through what it renders.
+
+In `rsx!`: `<Link href="/settings" as_child><Button label="Settings" /></Link>`.
+
+## Tabs
+
+`Tabs` shows one tab at a time, with a tab bar to switch between them.
+Each `Tab` has a title, an optional icon and its content. Tabs that aren't
+showing stay mounted, like screens on a stack.
+
+```rust
+ui! {
+    Tabs(children: [
+        Tab(
+            title: "Home",
+            icon: "icons/home.png",
+            selected_icon: "icons/home-filled.png",
+            child: Home(),
+        ),
+        Tab(title: "Profile", icon: "icons/profile.png", child: Profile()),
+    ])
+}
+```
+
+Icons are paths in the app's `assets/` folder, as for `Image::asset`. Use
+single-colour PNGs with a transparent background: the tab bar colours them,
+with the accent colour when selected and grey otherwise. They're drawn at
+24 dp, so make them 72×72 px to stay sharp on high-density screens.
+`selected_icon` is optional, for a filled version of an outlined icon.
+
+With `TabNavigator`, set the icons in the screen's options:
+`ScreenOptions::new().tab_icon("icons/feed.png")`.
+
+`examples/tabs` is a small app with icon tabs.
+
+## Coming next
+
+Navigation is being rebuilt on native screens. For now:
+
+- Screens switch without an animation.
+- iOS has no swipe-back gesture, so give screens a back button that calls
+  `nav.pop()`.
+- The navigation stack isn't restored after Android kills the app in the
+  background.
