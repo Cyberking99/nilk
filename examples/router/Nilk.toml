@@ -1,0 +1,4 @@
+[app]
+name = "Nilk router"
+id = "dev.nilk.router"
+url_schemes = ["nilkrouter"]

@@ -2791,6 +2791,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nilk-router"
+version = "0.0.13"
+dependencies = [
+ "nilk",
+ "nilk-android",
+ "nilk-ios",
+ "nilk-test",
+]
+
+[[package]]
 name = "nilk-secure-storage"
 version = "0.0.13"
 dependencies = [
