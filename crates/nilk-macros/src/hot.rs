@@ -264,7 +264,9 @@ fn lit_or_expr(e: &syn::Expr, v: TokenStream) -> TokenStream {
                                 let fmt = LitStr::new(&format!("{{:{s}}}"), Span::call_site());
                                 quote!(::std::format!(#fmt, #expr))
                             }
-                            None => quote!(::std::string::ToString::to_string(&#expr)),
+                            // In parentheses: `&` binds tighter than an
+                            // operator in the hole, like `{id + 1}`.
+                            None => quote!(::std::string::ToString::to_string(&(#expr))),
                         });
                         orig.push(quote!(::nilk::__private::hot::P::Hole(#k)));
                     }
