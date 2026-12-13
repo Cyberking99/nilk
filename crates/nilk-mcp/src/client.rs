@@ -25,6 +25,12 @@ impl std::fmt::Debug for McpClient {
     }
 }
 
+impl PartialEq for McpClient {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+}
+
 struct Inner {
     transport: Transport,
     initialized: AtomicBool,

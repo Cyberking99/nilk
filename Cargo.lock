@@ -2728,6 +2728,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nilk-mcp-explorer"
+version = "0.0.13"
+dependencies = [
+ "nilk",
+ "nilk-android",
+ "nilk-ios",
+ "nilk-mcp",
+ "nilk-test",
+ "serde_json",
+]
+
+[[package]]
 name = "nilk-notes"
 version = "0.0.13"
 dependencies = [
