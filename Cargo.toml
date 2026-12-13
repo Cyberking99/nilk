@@ -21,6 +21,7 @@ members = [
     "examples/bench",
     "examples/web3-wallet",
     "examples/tabs",
+    "examples/router",
     "examples/mcp-explorer",
     "benches",
     "plugins/storage",
