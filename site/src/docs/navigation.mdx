@@ -390,9 +390,76 @@ for a `u32`, matches no page.
 Pass another folder with `routes!("src/pages")`. It's relative to the
 crate's `Cargo.toml`.
 
-Not supported yet: layouts (`_layout.rs`), groups (`(tabs)/`) and
-catch-all params (`[...rest].rs`). These names are reserved, and `routes!`
-tells you if it finds one.
+### Layouts
+
+A `_layout.rs` file wraps the pages in its folder. It defines `Layout`,
+which takes the page as `children`:
+
+```rust
+// src/app/notes/_layout.rs
+use nilk::prelude::*;
+
+#[component]
+pub fn Layout(children: Widget) -> Widget {
+    ui! {
+        Column(children: [
+            Text("Notes"),
+            Expanded(child: { children.clone() }),
+        ])
+    }
+}
+```
+
+- A layout in a folder wraps each page in that folder and in the folders
+  inside it. Each screen gets its own copy of the layout.
+- The layout in `src/app` itself wraps the whole `Router`, once. Put
+  providers and app-wide state there: `provide_context` in it reaches every
+  page.
+- Layouts nest. A page in `notes/archive/` is wrapped in
+  `notes/archive/_layout.rs`, and that is wrapped in `notes/_layout.rs`.
+
+### Groups
+
+A folder in brackets, such as `(account)`, groups pages without adding to
+their hrefs: `src/app/(account)/profile.rs` is `/profile`. Give a group a
+`_layout.rs` to wrap just those pages.
+
+### Tab layouts
+
+A `_layout.rs` that defines `tabs` instead of `Layout` puts the pages
+beside it in a tab bar:
+
+```text
+src/app/(tabs)/_layout.rs    the tab bar
+src/app/(tabs)/index.rs      /           first tab
+src/app/(tabs)/settings.rs   /settings   second tab
+src/app/notes/[id].rs        /notes/3    opens over the tabs
+```
+
+```rust
+// src/app/(tabs)/_layout.rs
+use nilk::prelude::*;
+
+pub fn tabs() -> TabLayout {
+    TabLayout::new()
+        .tab("index", Tab::new().title("Home").icon("icons/home.png"))
+        .tab("settings", Tab::new().title("Settings").icon("icons/gear.png"))
+}
+```
+
+- Each `tab` names a page file beside the layout, without `.rs`, and gives
+  its title and icons. Tabs show in that order. Pages you don't name come
+  last, titled with their file names.
+- All the tabs are one screen. A link to a tab, such as `/settings`, selects
+  it, going back to the tabs if another page is open over them.
+- Other pages open full screen over the tab bar, and back returns to the
+  tabs.
+- A tab can't take params. Put `[id].rs` in a folder below the tabs instead.
+- To wrap the tabs, or provide context to them, use a `Layout` in the folder
+  above, such as `src/app/_layout.rs`.
+
+Not supported yet: catch-all params (`[...rest].rs`). `routes!` tells you if
+it finds one.
 
 The folder is read when the crate compiles. Editing a page rebuilds as
 usual. A new page file is seen at the next build that compiles the crate,

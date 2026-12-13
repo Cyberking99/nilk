@@ -41,7 +41,7 @@ use crate::StackFit;
 use crate::backend::{EventKind, NodeId, NodeKind, PropValue, Transition};
 use crate::hooks::{self, provide_context, use_context, use_effect, use_hook, use_signal};
 use crate::layout::{Alignment, EdgeInsets, LayoutKind};
-use crate::link::{LinkResolver, go_to};
+use crate::link::{LinkAction, LinkResolver, go_to};
 use crate::reactive::Signal;
 use crate::vdom::{Command, queue_command};
 use crate::widget::{Event, Properties, Widget, component, element, flatten, key_string, props_of};
@@ -49,6 +49,7 @@ use crate::widget::{Event, Properties, Widget, component, element, flatten, key_
 type Builder<R> = Rc<dyn Fn(&R) -> Widget>;
 type Parser<R> = Rc<dyn Fn(&str) -> Option<Vec<R>>>;
 type SavedFn<R> = Rc<dyn Fn() -> Signal<Vec<R>>>;
+type OpenLink<R> = Rc<dyn Fn(NavigatorHandle<R>, R, bool)>;
 type NodeCell = Rc<Cell<Option<NodeId>>>;
 
 // ---------------------------------------------------------------------------
@@ -65,6 +66,7 @@ pub struct Navigator<R: 'static> {
     header: bool,
     saved: Option<SavedFn<R>>,
     deep_link: Option<Parser<R>>,
+    open_link: Option<OpenLink<R>>,
 }
 
 impl<R: Clone + 'static> Navigator<R> {
@@ -77,6 +79,7 @@ impl<R: Clone + 'static> Navigator<R> {
             header: false,
             saved: None,
             deep_link: None,
+            open_link: None,
         }
     }
 
@@ -107,6 +110,15 @@ impl<R: Clone + 'static> Navigator<R> {
     /// stack.
     pub fn deep_link(mut self, parse: impl Fn(&str) -> Option<Vec<R>> + 'static) -> Self {
         self.deep_link = Some(Rc::new(parse));
+        self
+    }
+
+    /// How a [`Link`](crate::Link) href this navigator parsed changes the
+    /// stack: called with the route and whether to replace, instead of
+    /// push or replace. Used by `routes!` for tabs.
+    #[doc(hidden)]
+    pub fn open_link(mut self, open: impl Fn(NavigatorHandle<R>, R, bool) + 'static) -> Self {
+        self.open_link = Some(Rc::new(open));
         self
     }
 
@@ -143,6 +155,7 @@ impl<R: Clone + 'static> From<Navigator<R>> for Widget {
             header: n.header,
             saved: n.saved,
             deep_link: n.deep_link,
+            open_link: n.open_link,
         };
         component(render_navigator::<R>, props).set_key(n.key)
     }
@@ -155,6 +168,7 @@ pub struct NavProps<R: 'static> {
     header: bool,
     saved: Option<SavedFn<R>>,
     deep_link: Option<Parser<R>>,
+    open_link: Option<OpenLink<R>>,
 }
 
 impl<R: Clone> Clone for NavProps<R> {
@@ -165,6 +179,7 @@ impl<R: Clone> Clone for NavProps<R> {
             header: self.header,
             saved: self.saved.clone(),
             deep_link: self.deep_link.clone(),
+            open_link: self.open_link.clone(),
         }
     }
 }
@@ -439,12 +454,16 @@ fn render_navigator<R: Clone + 'static>(p: NavProps<R>) -> Widget {
     if let Some(parse) = p.deep_link.clone() {
         let parent = use_context::<Rc<LinkResolver>>();
         let reveal = reveal.clone();
+        let open = p.open_link.clone();
         provide_context(LinkResolver::new(
             move |href, action| {
                 let Some(route) = parse(href).and_then(|mut routes| routes.pop()) else {
                     return false;
                 };
-                go_to(nav, route, action);
+                match &open {
+                    Some(open) => open(nav, route, action == LinkAction::Replace),
+                    None => go_to(nav, route, action),
+                }
                 if let Some(reveal) = &reveal {
                     reveal.show();
                 }

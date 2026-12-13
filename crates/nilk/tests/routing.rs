@@ -73,3 +73,48 @@ fn a_deep_link_opens_the_pages_above_too() {
     assert!(app.back());
     assert!(app.tree().contains("Home"), "{}", app.tree());
 }
+
+#[test]
+fn groups_add_no_segment() {
+    assert_eq!(Route::from_href("/profile"), Some(Route::Profile));
+    assert_eq!(Route::Profile.href(), "/profile");
+    assert_eq!(Route::from_href("/account/profile"), None);
+}
+
+#[test]
+fn layouts_wrap_their_folders_pages() {
+    let mut app = TestApp::new(Router::new());
+    // The root layout is around everything.
+    assert!(app.tree().contains("App frame"), "{}", app.tree());
+    assert!(!app.tree().contains("Notes section"), "{}", app.tree());
+    tap_link(&mut app, "note 3");
+    let tree = app.tree();
+    assert!(
+        tree.contains("Notes section") && tree.contains("Note 3"),
+        "{tree}"
+    );
+    // Next to notes/, not in it.
+    app.back();
+    tap_link(&mut app, "settings");
+    assert!(!app.tree().contains("Notes section"), "{}", app.tree());
+}
+
+#[test]
+fn a_group_layout_sees_the_root_layouts_context() {
+    let app = TestApp::opened_with(Router::new(), "myapp://profile");
+    let tree = app.tree();
+    assert!(
+        tree.contains("Account, dark") && tree.contains("Profile"),
+        "{tree}"
+    );
+}
+
+#[test]
+fn layouts_nest_outermost_first() {
+    let app = TestApp::opened_with(Router::new(), "myapp://notes/archive");
+    let tree = app.tree();
+    let section = tree.find("Notes section").expect(&tree);
+    let archive = tree.find("Archive").expect(&tree);
+    let page = tree.find("Archived notes").expect(&tree);
+    assert!(section < archive && archive < page, "{tree}");
+}
