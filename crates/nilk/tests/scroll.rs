@@ -177,6 +177,24 @@ fn animated_scrolls_still_jump_by_default() {
     app.text_node("at 1000");
 }
 
+#[test]
+fn user_scroll_cancels_an_animation() {
+    let mut app = TestApp::new(AnimatedScroll::new());
+    let sv = app.scroll_view(0);
+    app.animate_scrolls(10);
+
+    // 0 → 1000 in 10 frames: the first frame is 100.
+    app.press_button("far");
+    assert_eq!(app.backend.scroll_offset(sv), 100.0);
+
+    // A drag takes over; later flushes don't move it back.
+    app.scroll(sv, 42.0);
+    assert_eq!(app.backend.scroll_offset(sv), 42.0);
+    app.flush();
+    assert_eq!(app.backend.scroll_offset(sv), 42.0);
+    app.text_node("at 42");
+}
+
 // ---------------------------------------------------------------------------
 // ListView
 

@@ -312,6 +312,13 @@ impl MockBackend {
         self.animation.is_some()
     }
 
+    /// Stops the animated scroll on `node`, as a user's drag does.
+    fn cancel_scroll_animation(&mut self, node: NodeId) {
+        if self.animation.is_some_and(|a| a.node == node) {
+            self.animation = None;
+        }
+    }
+
     /// The native parent of `id`.
     pub fn parent(&self, id: NodeId) -> Option<NodeId> {
         self.nodes[&id].parent
@@ -1290,8 +1297,10 @@ impl TestApp {
         self.send(node, Event::TextSubmitted(text));
     }
 
-    /// The user scrolls scroll view `node` to `offset` (clamped).
+    /// The user scrolls scroll view `node` to `offset` (clamped); a drag
+    /// stops an animated scroll on it, as on a device.
     pub fn scroll(&mut self, node: NodeId, offset: f32) {
+        self.backend.cancel_scroll_animation(node);
         let max = self.backend.max_scroll(node);
         self.backend.node(node).offset = offset.clamp(0.0, max);
         self.report_scroll(node);
