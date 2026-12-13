@@ -19,12 +19,15 @@ fn parse(url: &str) -> Option<Vec<Route>> {
 fn screen(route: &Route, home: fn() -> Widget) -> Widget {
     match route {
         Route::Home => home(),
-        Route::Note(id) => ui! {
-            Column(children: [
-                Text("Note {id}"),
-                Link(href: "/notes/{id + 1}", replace: true, child: Text("next note")),
-            ])
-        },
+        Route::Note(id) => {
+            let next = id + 1;
+            ui! {
+                Column(children: [
+                    Text("Note {id}"),
+                    Link(href: "/notes/{next}", replace: true, child: Text("next note")),
+                ])
+            }
+        }
     }
 }
 
