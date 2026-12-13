@@ -187,6 +187,17 @@ impl MockNode {
     }
 }
 
+/// An animated scroll in progress: moves from `from` to `to` over `frames`
+/// flushes, reporting the offset on each (see [`TestApp::animate_scrolls`]).
+#[derive(Clone, Copy)]
+struct ScrollAnimation {
+    node: NodeId,
+    from: f32,
+    to: f32,
+    frames: u32,
+    done: u32,
+}
+
 /// Records operations and maintains the native tree they describe.
 /// Invalid sequences (unknown nodes, double insert, destroying a node that
 /// still has children...) panic immediately.
@@ -199,6 +210,10 @@ pub struct MockBackend {
     root: Option<NodeId>,
     /// Scrolls done by `scroll_to`, to report like a platform would.
     scrolled: Vec<NodeId>,
+    /// Frames each animated scroll takes; `None` jumps at once (default).
+    animate_frames: Option<u32>,
+    /// The animated scroll in progress, if any.
+    animation: Option<ScrollAnimation>,
     /// The navigator back would pop, as the core last said.
     pub back_target: Option<NodeId>,
     /// Each navigator's stack, as last set.
@@ -268,6 +283,33 @@ impl MockBackend {
             (n.content.width, frame.width)
         };
         (content - view).max(0.0)
+    }
+
+    /// Advances an animated scroll by one frame and queues its `Scroll`
+    /// report. Drops the animation if its node is gone.
+    fn advance_scroll_animation(&mut self) -> Option<NodeId> {
+        let a = self.animation?;
+        if !self.nodes.contains_key(&a.node) {
+            self.animation = None;
+            return None;
+        }
+        let done = a.done + 1;
+        let t = done as f32 / a.frames as f32;
+        let offset = a.from + (a.to - a.from) * t;
+        if done >= a.frames {
+            self.animation = None;
+        } else if let Some(anim) = self.animation.as_mut() {
+            anim.done = done;
+        }
+        let max = self.max_scroll(a.node);
+        self.node(a.node).offset = offset.clamp(0.0, max);
+        self.scrolled.push(a.node);
+        Some(a.node)
+    }
+
+    /// Whether an animated scroll is still moving.
+    fn animating(&self) -> bool {
+        self.animation.is_some()
     }
 
     /// The native parent of `id`.
@@ -723,11 +765,23 @@ impl Backend for MockBackend {
         n.content = size;
     }
 
-    /// Jumps (animated or not) and queues the `Scroll` report.
+    /// Jumps, or starts an animation when animated scrolls are enabled,
+    /// and queues the `Scroll` report.
     fn scroll_to(&mut self, node: NodeId, offset: f32, animated: bool) {
         self.record(Op::ScrollTo(node, offset, animated));
         let max = self.max_scroll(node);
-        self.node(node).offset = offset.clamp(0.0, max);
+        let to = offset.clamp(0.0, max);
+        if animated && let Some(frames) = self.animate_frames {
+            self.animation = Some(ScrollAnimation {
+                node,
+                from: self.node(node).offset,
+                to,
+                frames: frames.max(1),
+                done: 0,
+            });
+            return;
+        }
+        self.node(node).offset = to;
         self.scrolled.push(node);
     }
 
@@ -1094,9 +1148,46 @@ impl TestApp {
     }
 
     /// What the platform does when its main loop runs the requested flush,
-    /// then reports scrolls done by `scroll_to` (and flushes again).
+    /// then reports scrolls done by `scroll_to` (and flushes again). With
+    /// [`animate_scrolls`](Self::animate_scrolls), each call moves an
+    /// animated scroll one frame first.
     pub fn flush(&mut self) {
         self.run(|dom, b| dom.flush(b));
+        self.backend.advance_scroll_animation();
+        self.settle_scrolls();
+    }
+
+    /// Advances an animated scroll by one frame and flushes, so a test can
+    /// check a scroll-linked value partway through (see
+    /// [`animate_scrolls`](Self::animate_scrolls)).
+    pub fn step_scroll(&mut self) {
+        assert!(
+            self.backend.animating(),
+            "no animated scroll in progress (enable it with animate_scrolls)"
+        );
+        self.flush();
+    }
+
+    /// Runs an animated scroll to its end, one frame per flush.
+    pub fn finish_scroll(&mut self) {
+        let mut guard = 0;
+        while self.backend.animating() {
+            self.flush();
+            guard += 1;
+            assert!(guard < 10_000, "scroll animation did not finish");
+        }
+    }
+
+    /// Makes `animate_to`-style scrolls move over `steps` frames instead of
+    /// jumping: each [`flush`](Self::flush) reports the next offset, so a
+    /// test can check a scroll-linked value partway. Off by default (an
+    /// animated scroll jumps like any other); `steps` is at least 1.
+    pub fn animate_scrolls(&mut self, steps: u32) {
+        self.backend.animate_frames = Some(steps.max(1));
+    }
+
+    /// Reports queued scrolls and flushes until the app settles.
+    fn settle_scrolls(&mut self) {
         for _ in 0..100 {
             let scrolled = std::mem::take(&mut self.backend.scrolled);
             if scrolled.is_empty() {
