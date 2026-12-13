@@ -47,6 +47,7 @@ name = "My App"              # shown under the icon
 id = "com.example.my_app"    # Android applicationId; iOS bundle id with _ as -
 version = "0.1.0"            # shown in the store
 build = 1                    # Android versionCode, iOS CFBundleVersion: raise it for every upload
+url_schemes = ["myapp"]      # deep links: myapp://...
 
 [android]
 min_sdk = 24                 # 24 or more
@@ -67,6 +68,7 @@ redirect_scheme = "myapp"    # must be in app.url_schemes
 | `app.id` | (required) | Reverse-DNS, two or more parts of letters, digits and `_`, each starting with a letter: `com.example.my_app`. iOS bundle ids can't have `_`, so the iOS app gets each `_` as `-` (`com.example.my-app`). |
 | `app.version` | `"0.1.0"` | The version users see. |
 | `app.build` | `1` | The build number. |
+| `app.url_schemes` | `[]` | The URL schemes that open the app, for [deep links](/docs/navigation#deep-links): `"notes"` for `notes://edit/3`. Lowercase letters, digits, `+`, `-` and `.`, starting with a letter. `http` and `https` aren't supported yet. |
 | `android.min_sdk` | `24` | The lowest Android API level; Nilk needs 24 (Android 7.0). |
 | `android.permissions` | `[]` | `<uses-permission>`s the app needs beside its plugins' ones. |
 | `android.minify` | `true` | Shrink and optimize release builds with R8. Turn it off if a plugin's Kotlin or Java code finds classes by name (reflection) without keeping them. |

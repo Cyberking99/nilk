@@ -40,7 +40,7 @@ StyleSheet! {
 | `key={id}` | `key={id}` |
 | `fetch` + `useEffect` | `use_resource(deps, \|d\| async move { .. })` with [nilk-http](/docs/plugins/http) |
 | `AsyncStorage` | [nilk-storage](/docs/plugins/storage) |
-| React Navigation stack | [`Navigator`](/docs/navigation) |
+| React Navigation stack | [`Navigator`](/docs/navigation), or `StackNavigator` and `use_navigation()` with React Navigation's names: see [React Native style](/docs/navigation#react-native-style) |
 | Fast Refresh | [Hot reload](/docs/hot-reload) of `rsx!` and `StyleSheet!` blocks |
 | Jest + Testing Library | [`nilk-test`](/docs/testing): `cargo test`, no device |
 
