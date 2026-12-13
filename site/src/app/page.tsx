@@ -121,7 +121,7 @@ export default function Home() {
           <div className="wrap hero-inner">
             <div className="hero-copy">
               <p className="eyebrow">
-                <span className="dot" aria-hidden="true" /> Early preview · 0.0.13 on crates.io
+                <span className="dot" aria-hidden="true" /> Early preview · 0.0.14 on crates.io
               </p>
               <h1>
                 Native mobile apps,
@@ -243,7 +243,7 @@ export default function Home() {
           <div className="wrap">
             <h2>Where it’s at</h2>
             <p className="sub">
-              Nilk is in early development. An early preview, <a href="https://crates.io/crates/nilk">0.0.13, is on crates.io</a>.
+              Nilk is in early development. An early preview, <a href="https://crates.io/crates/nilk">0.0.14, is on crates.io</a>.
               Start an app with <code>cargo install cargo-nilk</code>, then <code>cargo nilk new my_app</code> and{" "}
               <code>cargo nilk run android</code>. Here’s what’s done and what has been checked.
             </p>
