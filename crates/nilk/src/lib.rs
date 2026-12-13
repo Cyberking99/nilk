@@ -135,16 +135,16 @@ pub mod prelude {
         RadialGradient, ResizeMode, Resource, ResourceState, Row, SafeArea, ScreenOptions,
         ScrollController, ScrollEvent, ShaderMask, ShapePath, Signal, SingleChildScrollView,
         SizedBox, Spacer, Stack, StackFit, StackNavigator, StackScreen, Style, StyleSheet,
-        SweepGradient, Tab, TabNavigator, TabScreen, Tabs, TabsHandle, TapEvent, TaskHandle, Text,
-        TextAlign, TextDecoration, TextDecorationStyle, TextField, TextInput, TextInputAction,
-        TextInputType, TextOverflow, TextShadow, TextSpan, TextStyle, TextTransform,
-        TextWidthBasis, Transform, UseFuture, UserAction, View, ViewTransform, Widget, Wrap,
-        WrapAlignment, WrapCrossAlignment, component, link_path, on_cleanup, provide_context, rsx,
-        spawn, spawn_each, spawn_then, text, ui, untrack, use_app_state, use_back_handler,
-        use_context, use_deep_link, use_effect, use_future, use_hook, use_memo, use_memory_warning,
-        use_navigation, use_navigator, use_resource, use_route_params, use_safe_area,
-        use_saved_signal, use_screen_options, use_scroll_controller, use_signal, use_tabs,
-        use_window, widgets,
+        SweepGradient, Tab, TabLayout, TabNavigator, TabScreen, Tabs, TabsHandle, TapEvent,
+        TaskHandle, Text, TextAlign, TextDecoration, TextDecorationStyle, TextField, TextInput,
+        TextInputAction, TextInputType, TextOverflow, TextShadow, TextSpan, TextStyle,
+        TextTransform, TextWidthBasis, Transform, UseFuture, UserAction, View, ViewTransform,
+        Widget, Wrap, WrapAlignment, WrapCrossAlignment, component, link_path, on_cleanup,
+        provide_context, rsx, spawn, spawn_each, spawn_then, text, ui, untrack, use_app_state,
+        use_back_handler, use_context, use_deep_link, use_effect, use_future, use_hook, use_memo,
+        use_memory_warning, use_navigation, use_navigator, use_resource, use_route_params,
+        use_safe_area, use_saved_signal, use_screen_options, use_scroll_controller, use_signal,
+        use_tabs, use_window, widgets,
     };
 }
 
@@ -159,7 +159,9 @@ pub mod __private {
         w.into_node()
     }
 
-    pub use nilk_core::{Set, Unset, decode_segment, encode_segment};
+    pub use nilk_core::{
+        Set, TabPage, TabRegistry, Unset, decode_segment, encode_segment, tab_screen,
+    };
 
     #[cfg(feature = "hot-reload")]
     pub use nilk_core::hot;

@@ -10,7 +10,9 @@
 //!
 //! A `_layout.rs` defines `fn Layout(children: Widget)`: the one in the app
 //! folder wraps the whole `Router`, one in a folder wraps each page in it
-//! and below. A `(group)` folder adds nothing to its pages' hrefs.
+//! and below. One with `fn tabs() -> TabLayout` instead makes the pages
+//! beside it tabs of one screen; a link to one selects it. A `(group)`
+//! folder adds nothing to its pages' hrefs.
 //!
 //! Each page defines `fn Page`, a `#[component]` or a plain function, whose
 //! arguments are the page's `[params]` (any `FromStr + Display + Clone +
@@ -299,19 +301,39 @@ fn page_fn(path: &Path, rel: &str) -> Result<PageFn, String> {
     Ok(PageFn { component, args })
 }
 
-/// A layout's `fn Layout(children: Widget)`: whether it's a `#[component]`.
-fn layout_fn(path: &Path, rel: &str) -> Result<bool, String> {
+/// What a `_layout.rs` is.
+#[derive(Clone, Copy, PartialEq)]
+enum LayoutKind {
+    /// `fn Layout(children: Widget)`; whether it's a `#[component]`.
+    Wrap(bool),
+    /// `fn tabs() -> TabLayout`: its folder's pages are tabs.
+    Tabs,
+}
+
+fn layout_fn(path: &Path, rel: &str) -> Result<LayoutKind, String> {
     let source = std::fs::read_to_string(path).map_err(|e| format!("{rel}: can't read it: {e}"))?;
     let file = syn::parse_file(&source).map_err(|e| format!("{rel}: {e}"))?;
-    let usage = "a layout needs `pub fn Layout(children: Widget) -> Widget`";
-    let f = file
-        .items
-        .iter()
-        .find_map(|item| match item {
-            Item::Fn(f) if f.sig.ident == "Layout" => Some(f),
+    let usage = "a layout needs `pub fn Layout(children: Widget) -> Widget`, \
+        or `pub fn tabs() -> TabLayout` for tabs";
+    let find = |name: &str| {
+        file.items.iter().find_map(|item| match item {
+            Item::Fn(f) if f.sig.ident == name => Some(f),
             _ => None,
         })
-        .ok_or_else(|| format!("{rel}: {usage}"))?;
+    };
+    let (wrap, tabs) = (find("Layout"), find("tabs"));
+    if wrap.is_some() && tabs.is_some() {
+        return Err(format!(
+            "{rel}: a layout is `Layout` or `tabs`, not both; wrap the tabs in a layout one folder up"
+        ));
+    }
+    if let Some(tabs) = tabs {
+        if !tabs.sig.inputs.is_empty() {
+            return Err(format!("{rel}: `tabs` takes no arguments"));
+        }
+        return Ok(LayoutKind::Tabs);
+    }
+    let f = wrap.ok_or_else(|| format!("{rel}: {usage}"))?;
     let args: Vec<_> = f.sig.inputs.iter().collect();
     let takes_children = matches!(
         args.as_slice(),
@@ -320,12 +342,12 @@ fn layout_fn(path: &Path, rel: &str) -> Result<bool, String> {
     if !takes_children {
         return Err(format!("{rel}: {usage}"));
     }
-    Ok(f.attrs.iter().any(|a| {
+    Ok(LayoutKind::Wrap(f.attrs.iter().any(|a| {
         a.path()
             .segments
             .last()
             .is_some_and(|s| s.ident == "component")
-    }))
+    })))
 }
 
 /// Every `.rs` file below `dir`, relative and `/`-separated, sorted.
@@ -368,11 +390,35 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
     walk(&root, "", &mut files)
         .map_err(|e| err(format!("routes!: can't read {}: {e}", root.display())))?;
     let (pages, layouts) = plan(&files).map_err(|e| err(format!("routes! in {rel}: {e}")))?;
-    let mut layout_components = Vec::new();
+    let mut kinds = Vec::new();
     for layout in &layouts {
-        layout_components.push(
+        kinds.push(
             layout_fn(&root.join(&layout.file), &format!("{rel}/{}", layout.file)).map_err(err)?,
         );
+    }
+    // The tabs layouts, and for each page the tabs it is one of, by index
+    // among them, and its name there.
+    let tab_layouts: Vec<&LayoutPlan> = layouts
+        .iter()
+        .zip(&kinds)
+        .filter(|(_, k)| **k == LayoutKind::Tabs)
+        .map(|(l, _)| l)
+        .collect();
+    let tab_of: Vec<Option<(usize, String)>> = pages
+        .iter()
+        .map(|p| {
+            let g = tab_layouts.iter().position(|l| l.dir == p.dir)?;
+            let name = p.file.rsplit('/').next()?.trim_end_matches(".rs");
+            Some((g, name.to_string()))
+        })
+        .collect();
+    for (page, tab) in pages.iter().zip(&tab_of) {
+        if tab.is_some() && page.segments.iter().any(|s| matches!(s, Segment::Param(_))) {
+            return Err(err(format!(
+                "routes! in {rel}: {}: a tab can't take params; put it in a folder below the tabs",
+                page.file
+            )));
+        }
     }
     let mut fns = Vec::new();
     for page in &pages {
@@ -519,15 +565,35 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
         .zip(&params)
         .map(|((page, v), ps)| {
             let pat = bind(v, ps);
-            let above = pages
-                .iter()
-                .zip(&variants)
-                .zip(&params)
-                .filter(|((a, _), _)| {
-                    a.segments.len() < page.segments.len()
-                        && a.segments[..] == page.segments[..a.segments.len()]
+            let mut chain: Vec<usize> = (0..pages.len())
+                .filter(|&a| {
+                    let a = &pages[a].segments;
+                    a.len() < page.segments.len() && a[..] == page.segments[..a.len()]
                 })
-                .map(|((_, av), aps)| {
+                .collect();
+            chain.sort_by_key(|&a| pages[a].segments.len());
+            let me = pages
+                .iter()
+                .position(|p| std::ptr::eq(p, page))
+                .expect("a page");
+            // One screen per tabs layout: the last of its tabs.
+            let mut later: Vec<usize> = tab_of[me].iter().map(|(g, _)| *g).collect();
+            let mut kept = Vec::new();
+            for &a in chain.iter().rev() {
+                match &tab_of[a] {
+                    Some((g, _)) if later.contains(g) => {}
+                    Some((g, _)) => {
+                        later.push(*g);
+                        kept.push(a);
+                    }
+                    None => kept.push(a),
+                }
+            }
+            kept.reverse();
+            let above = kept
+                .into_iter()
+                .map(|a| (&variants[a], &params[a]))
+                .map(|(av, aps)| {
                     if aps.is_empty() {
                         quote!(Route::#av)
                     } else {
@@ -538,16 +604,14 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
             quote!(#pat => ::std::vec![#(#above,)* self.clone()])
         });
 
-    let screens = pages
+    // Each page's widget, borrowing its params.
+    let page_widgets: Vec<TokenStream> = pages
         .iter()
-        .zip(&variants)
-        .zip(&params)
         .zip(&fns)
-        .map(|(((page, v), ps), f)| {
-            let pat = bind(v, ps);
+        .map(|(page, f)| {
             let module = page.module.iter().map(|m| format_ident!("{m}"));
             let path = quote!(#app::#(#module)::*::Page);
-            let screen = if f.component {
+            if f.component {
                 let setters = f.args.iter().map(|(n, _)| quote!(.#n(#n.clone())));
                 quote!(::nilk::Widget::from(#path::new() #(#setters)*))
             } else {
@@ -557,11 +621,52 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
                     #(#clones)*
                     ::nilk::component_fn(move || ::nilk::Widget::from(#path(#(#args),*)))
                 })
+            }
+        })
+        .collect();
+
+    let screens = pages
+        .iter()
+        .zip(&variants)
+        .zip(&params)
+        .zip(&tab_of)
+        .enumerate()
+        .map(|(i, (((page, v), ps), tab))| {
+            let pat = bind(v, ps);
+            let screen = match tab {
+                None => page_widgets[i].clone(),
+                // The tabs screen, showing this tab.
+                Some((g, name)) => {
+                    let tabs = tab_layouts[*g];
+                    let module = tabs.module.iter().map(|m| format_ident!("{m}"));
+                    let siblings = pages
+                        .iter()
+                        .zip(&tab_of)
+                        .zip(&page_widgets)
+                        .filter(|((_, t), _)| t.as_ref().is_some_and(|(h, _)| h == g))
+                        .map(|((_, t), w)| {
+                            let n = &t.as_ref().expect("a tab").1;
+                            quote! {
+                                (#n, ::std::rc::Rc::new(|| #w) as ::std::rc::Rc<dyn Fn() -> ::nilk::Widget>)
+                            }
+                        });
+                    let g = *g;
+                    quote!(::nilk::__private::tab_screen(
+                        #app::#(#module)::*::tabs(),
+                        ::std::vec![#(#siblings),*],
+                        #name,
+                        __tabs[#g].clone(),
+                    ))
+                }
             };
             // Wrapped in the layouts of its folders, innermost first.
             let mut around: Vec<(&LayoutPlan, bool)> = layouts
                 .iter()
-                .zip(layout_components.iter().copied())
+                .zip(&kinds)
+                .filter_map(|(l, k)| match k {
+                    LayoutKind::Wrap(component) => Some((l, *component)),
+                    LayoutKind::Tabs => None,
+                })
                 .filter(|(l, _)| !l.dir.is_empty() && within(&page.dir, &l.dir))
                 .collect();
             around.sort_by_key(|(l, _)| std::cmp::Reverse(l.dir.len()));
@@ -583,21 +688,27 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
 
     // The root layout wraps the whole navigator.
     let router = quote!(__router);
-    let wrapped = match layouts
-        .iter()
-        .zip(&layout_components)
-        .find(|(l, _)| l.dir.is_empty())
-    {
-        None => router,
-        Some((layout, true)) => {
+    let wrapped = match layouts.iter().zip(&kinds).find(|(l, _)| l.dir.is_empty()) {
+        None | Some((_, LayoutKind::Tabs)) => router,
+        Some((layout, LayoutKind::Wrap(true))) => {
             let path = layout_path(layout);
             quote!(::nilk::Widget::from(#path::new().children([#router])))
         }
-        Some((layout, false)) => {
+        Some((layout, LayoutKind::Wrap(false))) => {
             let path = layout_path(layout);
             quote!(::nilk::Widget::from(#path(#router)))
         }
     };
+    let tab_count = tab_layouts.len();
+    let tab_arms = variants
+        .iter()
+        .zip(&params)
+        .zip(&tab_of)
+        .filter_map(|((v, ps), tab)| {
+            let (g, name) = tab.as_ref()?;
+            let pat = bind(v, ps);
+            Some(quote!(#pat => ::std::option::Option::Some((#g, #name))))
+        });
 
     Ok(quote! {
         #[allow(non_snake_case, clippy::module_inception)]
@@ -630,6 +741,16 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
             pub fn stack(&self) -> ::std::vec::Vec<Route> {
                 match self { #(#stacks),* }
             }
+
+            /// The tabs layout this page is a tab of, and its name there.
+            #[doc(hidden)]
+            pub fn __tab(&self) -> ::std::option::Option<(usize, &'static str)> {
+                #[allow(unreachable_patterns)]
+                match self {
+                    #(#tab_arms,)*
+                    _ => ::std::option::Option::None,
+                }
+            }
         }
 
         impl ::std::fmt::Display for Route {
@@ -645,12 +766,33 @@ pub fn expand(input: TokenStream) -> syn::Result<TokenStream> {
             #[props(default)]
             header: bool,
         ) -> ::nilk::Widget {
+            let __tabs: ::std::vec::Vec<::nilk::__private::TabRegistry> =
+                ::nilk::use_hook(|| ::std::vec![::std::default::Default::default(); #tab_count]);
+            let __links = __tabs.clone();
             let __router = ::nilk::Widget::from(
                 ::nilk::Navigator::new()
                     .initial(Route::Index)
                     .header(header)
                     .deep_link(|url: &str| Route::from_href(url).map(|r| r.stack()))
-                    .builder(|route: &Route| -> ::nilk::Widget {
+                    // A link to a tab goes back to its tabs and selects it.
+                    .open_link(move |nav, route: Route, replace| {
+                        if let ::std::option::Option::Some((g, name)) = route.__tab() {
+                            let routes = nav.routes();
+                            let at = routes
+                                .iter()
+                                .rposition(|r| r.__tab().is_some_and(|(h, _)| h == g));
+                            if let ::std::option::Option::Some(at) = at {
+                                for _ in at + 1..routes.len() {
+                                    nav.pop();
+                                }
+                                if __links[g].select(name) {
+                                    return;
+                                }
+                            }
+                        }
+                        if replace { nav.replace(route) } else { nav.push(route) }
+                    })
+                    .builder(move |route: &Route| -> ::nilk::Widget {
                         #[allow(unused_variables, clippy::redundant_clone)]
                         match route { #(#screens),* }
                     }),
