@@ -58,6 +58,33 @@ jobs:
       - name: Clippy (iOS)
         run: cargo clippy --target aarch64-apple-ios -p nilk-hello -p nilk-counter -p nilk-login -p nilk-feed -p nilk-todo -p nilk-notes --no-default-features -- -D warnings
 
+  package:
+    name: Package (cargo publish --dry-run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # What the release workflow does, on every PR, so a crate that can't
+      # be packaged (say, include_str! of a file outside it) fails here and
+      # not after the tag is pushed. Once a version is on crates.io, the dry
+      # run would build against the published crates, so first move the
+      # workspace to the next patch version, which isn't published.
+      - name: Use an unpublished version
+        run: |
+          v=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "nilk") | .version')
+          next="${v%.*}.$(( ${v##*.} + 1 ))-ci"
+          echo "$v -> $next"
+          grep -rl --include=Cargo.toml --exclude-dir=target "\"$v\"" . | xargs sed -i "s/\"$v\"/\"$next\"/g"
+      - run: cargo publish --workspace --dry-run --allow-dirty
+
   supply-chain:
     name: Supply chain (cargo deny, cargo audit)
     runs-on: ubuntu-latest
