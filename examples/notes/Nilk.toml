@@ -1,3 +1,4 @@
 [app]
 name = "Nilk notes"
 id = "dev.nilk.notes"
+url_schemes = ["notes"]

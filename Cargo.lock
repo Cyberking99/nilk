@@ -2735,6 +2735,7 @@ dependencies = [
  "nilk-android",
  "nilk-ios",
  "nilk-test",
+ "serde",
 ]
 
 [[package]]
