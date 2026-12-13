@@ -449,7 +449,8 @@ pub fn tabs() -> TabLayout {
 
 - Each `tab` names a page file beside the layout, without `.rs`, and gives
   its title and icons. Tabs show in that order. Pages you don't name come
-  last, titled with their file names.
+  last, titled with their file names. A name with no page, like a typo, is
+  a build error.
 - All the tabs are one screen. A link to a tab, such as `/settings`, selects
   it, going back to the tabs if another page is open over them.
 - Other pages open full screen over the tab bar, and back returns to the
@@ -461,9 +462,10 @@ pub fn tabs() -> TabLayout {
 Not supported yet: catch-all params (`[...rest].rs`). `routes!` tells you if
 it finds one.
 
-The folder is read when the crate compiles. Editing a page rebuilds as
-usual. A new page file is seen at the next build that compiles the crate,
-so save another file if it doesn't show up.
+The folder is read when the crate compiles. `cargo nilk build` and
+`cargo nilk run` notice when a page is added or removed and rebuild the
+routes. With plain `cargo build`, a new page file shows up at the next
+build that compiles the crate, so save another file if it doesn't.
 
 ## Tabs
 

@@ -29,6 +29,7 @@ pub fn build(project: &Project, profile: Profile, targets: &[&str]) -> Result<Bu
         bail!("iOS apps can only be built on macOS, with Xcode installed");
     }
     project.require_crate_type("staticlib", "iOS")?;
+    project.refresh_routes()?;
     let runtime = project.ios_runtime.as_ref().context(
         "the app does not depend on nilk-ios: add it under \
          [target.'cfg(target_os = \"ios\")'.dependencies]",

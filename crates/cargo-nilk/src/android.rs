@@ -196,6 +196,7 @@ pub struct BuildOptions {
 /// Builds the APK and returns its path.
 pub fn build(project: &Project, sdk: &Sdk, opts: &BuildOptions) -> Result<PathBuf> {
     project.require_crate_type("cdylib", "Android")?;
+    project.refresh_routes()?;
     let runtime = project.android_runtime.as_ref().context(
         "the app does not depend on nilk-android: add it under \
          [target.'cfg(target_os = \"android\")'.dependencies]",
