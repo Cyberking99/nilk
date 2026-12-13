@@ -47,7 +47,7 @@ pub struct RpcError {
 // MCP result types
 
 /// A tool the server exposes.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Tool {
     pub name: String,
     #[serde(default)]
