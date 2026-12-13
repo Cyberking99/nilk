@@ -156,6 +156,82 @@ ui! {
 
 In `rsx!`: `<Link href="/settings" as_child><Button label="Settings" /></Link>`.
 
+## File-based routing
+
+Instead of writing the `Route` enum and the navigator yourself, you can
+let the files in `src/app` make them. Each `.rs` file is a page, and its
+path is its href:
+
+```text
+src/app/index.rs          /
+src/app/settings.rs       /settings
+src/app/notes/index.rs    /notes
+src/app/notes/new.rs      /notes/new
+src/app/notes/[id].rs     /notes/3
+```
+
+Each page defines `Page`. A `[param]` in the path is an argument of the
+same name, of any type that parses from text:
+
+```rust
+// src/app/notes/[id].rs
+use nilk::prelude::*;
+
+#[component]
+pub fn Page(id: u32) -> Widget {
+    ui! {
+        Column(children: [
+            Text("Note {id}"),
+            Link(href: "/notes", child: Text("All notes")),
+        ])
+    }
+}
+```
+
+Then call `routes!` once, in `main.rs` or `lib.rs`, and show the `Router`:
+
+```rust
+use nilk::prelude::*;
+
+nilk::routes!();
+
+#[component]
+fn App() -> Widget {
+    ui! { Router() }
+}
+```
+
+`routes!` generates:
+
+- `mod app`, with each page file as a module.
+- `enum Route`, one variant per page: `Index`, `Settings`, `Notes`,
+  `NotesNew`, `NotesId { id: u32 }`.
+  - `route.href()` gives the href: `"/notes/3"`. `Display` gives the same.
+  - `Route::from_href("/notes/3")` gives the page, or `None`.
+  - `route.stack()` gives the pages above it, then the page itself.
+- `Router`, a `Navigator` of `Route` that starts at `/`. Use
+  `Router(header: true)` for the header bar.
+
+`Link(href: "/notes/3")` and `Link(to: { Route::NotesId { id: 3 } })` both
+work, and so does `use_navigator::<Route>()`. A deep link such as
+`myapp://notes/3` opens `/`, `/notes` and `/notes/3`, so back goes up one
+level at a time.
+
+When two pages could match, a fixed name beats a param: `/notes/new` opens
+`new.rs`, not `[id].rs`. A param that doesn't parse, such as `/notes/abc`
+for a `u32`, matches no page.
+
+Pass another folder with `routes!("src/pages")`. It's relative to the
+crate's `Cargo.toml`.
+
+Not supported yet: layouts (`_layout.rs`), groups (`(tabs)/`) and
+catch-all params (`[...rest].rs`). These names are reserved, and `routes!`
+tells you if it finds one.
+
+The folder is read when the crate compiles. Editing a page rebuilds as
+usual. A new page file is seen at the next build that compiles the crate,
+so save another file if it doesn't show up.
+
 ## Tabs
 
 `Tabs` shows one tab at a time, with a tab bar to switch between them.

@@ -1,6 +1,8 @@
 //! Nilk documentation pages, embedded at compile time and served as MCP resources.
 //!
-//! Each page is stored as the raw MDX source from `site/src/docs/`. Before
+//! Each page is stored as the raw MDX source from `site/src/docs/`, copied
+//! into this crate's `docs/` so that it is in the published package (a test
+//! keeps the copies in step with the site). Before
 //! returning to a client we strip the MDX-specific bits (import lines and JSX
 //! component blocks) so the client sees clean Markdown.
 
@@ -12,6 +14,10 @@ pub struct DocPage {
     pub title: &'static str,
     /// The raw MDX source.
     pub mdx: &'static str,
+    /// Its file, relative to `docs/` here and to `site/src/docs/`. Read by
+    /// the test that keeps the copies in step.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub path: &'static str,
 }
 
 macro_rules! doc {
@@ -19,7 +25,8 @@ macro_rules! doc {
         DocPage {
             slug: $slug,
             title: $title,
-            mdx: include_str!(concat!("../../../site/src/docs/", $path)),
+            mdx: include_str!(concat!("../docs/", $path)),
+            path: $path,
         }
     };
 }
@@ -285,5 +292,32 @@ mod tests {
     fn get_returns_page() {
         assert!(get("first-app").is_some());
         assert!(get("nonexistent-slug").is_none());
+    }
+}
+
+#[cfg(test)]
+mod sync_tests {
+    use super::DOCS;
+    use std::path::Path;
+
+    /// The copies in `docs/` match the site's pages. Skipped outside the
+    /// repository (in the published package there is no site).
+    #[test]
+    fn docs_match_the_site() {
+        let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/src/docs");
+        if !site.exists() {
+            return;
+        }
+        let stale: Vec<&str> = DOCS
+            .iter()
+            .filter(|d| std::fs::read_to_string(site.join(d.path)).ok().as_deref() != Some(d.mdx))
+            .map(|d| d.path)
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "crates/cargo-nilk/docs is out of date for {stale:?}; from the repository root run:\n\
+             for f in {}; do cp site/src/docs/$f crates/cargo-nilk/docs/$f; done",
+            stale.join(" ")
+        );
     }
 }

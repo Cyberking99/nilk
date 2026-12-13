@@ -62,7 +62,7 @@ pub use layout_widgets::{
     Stack, Transform, Unset, Wrap,
 };
 pub use lifecycle::{AppState, use_app_state, use_memory_warning, use_saved_signal};
-pub use link::{Link, link_path};
+pub use link::{Link, decode_segment, encode_segment, link_path};
 pub use navigation::{
     NamedRoute, Navigation, NavigationContainer, Navigator, NavigatorHandle, PageRoute,
     ScreenOptions, StackNavigator, StackScreen, Tab, TabNavigator, TabScreen, Tabs, TabsHandle,

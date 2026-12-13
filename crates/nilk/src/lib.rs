@@ -94,6 +94,14 @@
 //! - Props must be `Clone + PartialEq`. A component re-renders when its
 //!   props change or a signal it read changes.
 //!
+//! # `routes!`
+//! File-based routing. `routes!()` in `main.rs` makes a page of every `.rs`
+//! file in `src/app`: `index.rs` is `/`, `notes/[id].rs` is `/notes/:id`.
+//! Each page defines `fn Page`, taking its `[params]` as arguments. It
+//! generates `mod app`, an `enum Route` (`Index`, `NotesId { id }`, with
+//! `href`, `from_href` and `stack`) and a `Router` component, which opens
+//! deep links and [`Link`] hrefs.
+//!
 //! # Hooks
 //! See [`use_hook`] for the rules: call hooks unconditionally, at the top
 //! of the component, in the same order on every render.
@@ -107,7 +115,7 @@
 //! expand exactly as before.
 
 pub use nilk_core::*;
-pub use nilk_macros::{StyleSheet, component, rsx, text, ui};
+pub use nilk_macros::{StyleSheet, component, routes, rsx, text, ui};
 
 /// Re-exported so apps can log (to Logcat / the unified log) without
 /// another dependency: `nilk::log::info!(...)`.
@@ -151,7 +159,7 @@ pub mod __private {
         w.into_node()
     }
 
-    pub use nilk_core::{Set, Unset};
+    pub use nilk_core::{Set, Unset, decode_segment, encode_segment};
 
     #[cfg(feature = "hot-reload")]
     pub use nilk_core::hot;

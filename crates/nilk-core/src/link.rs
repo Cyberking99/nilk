@@ -96,6 +96,44 @@ pub fn link_path(url: &str) -> &str {
     }
 }
 
+/// A route parameter as one href segment: bytes other than letters, digits
+/// and `-._~` become `%XX`. Used by `routes!`.
+#[doc(hidden)]
+pub fn encode_segment(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// An href segment back as the value: `%XX` decoded. `None` if that isn't
+/// UTF-8. Used by `routes!`.
+#[doc(hidden)]
+pub fn decode_segment(segment: &str) -> Option<String> {
+    let bytes = segment.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        match (bytes[i], bytes.get(i + 1), bytes.get(i + 2)) {
+            (b'%', Some(&h), Some(&l)) if hex(h).is_some() && hex(l).is_some() => {
+                out.push((hex(h)? * 16 + hex(l)?) as u8);
+                i += 3;
+            }
+            (b, _, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 /// Whether `href` names a scheme (`https:`, `mailto:`, `notes:`), as
 /// opposed to a path within the app.
 fn has_scheme(href: &str) -> bool {
@@ -403,6 +441,19 @@ mod tests {
         assert_eq!(link_path("/edit/3"), "/edit/3");
         assert_eq!(link_path("/edit/3?from=list#top"), "/edit/3");
         assert_eq!(link_path("notes://"), "/");
+    }
+
+    #[test]
+    fn segments_round_trip() {
+        for value in ["plain", "a b/c?d#e%f", "émoji ✓", ""] {
+            assert_eq!(
+                decode_segment(&encode_segment(value)).as_deref(),
+                Some(value)
+            );
+        }
+        assert_eq!(encode_segment("a b/c"), "a%20b%2Fc");
+        assert_eq!(decode_segment("100%").as_deref(), Some("100%"));
+        assert_eq!(decode_segment("%FF"), None);
     }
 
     #[test]
