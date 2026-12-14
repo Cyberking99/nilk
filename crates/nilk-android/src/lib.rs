@@ -13,6 +13,7 @@
 //! | `NilkActivity.nativeBack()`                  | [`back`]        |
 //! | `NilkActivity.nativeOpenUrl(url)`            | [`open_url`]    |
 //! | `NilkActivity.nativeColorScheme(dark)`       | [`color_scheme`] |
+//! | `NilkActivity.nativeTextScale(scale)`        | [`text_scale`]  |
 //! | `NilkActivity.nativeStop()`                  | [`stop`]        |
 //! | `NilkActivity.nativeMeasured(...)`           | [`measured`]    |
 //! | `NilkEvents.nativeEvents(buffer, len, count, seq)` | [`on_events`] |
@@ -203,6 +204,17 @@ macro_rules! export_app {
             dark: $crate::jni::sys::jboolean,
         ) {
             $crate::color_scheme(env, dark);
+        }
+
+        // SAFETY: (no_mangle) unique JNI symbol; matches
+        // `nativeTextScale(scale: Float)`.
+        #[unsafe(no_mangle)]
+        pub extern "system" fn Java_dev_nilk_NilkActivity_nativeTextScale<'local>(
+            env: $crate::jni::JNIEnv<'local>,
+            _this: $crate::jni::objects::JObject<'local>,
+            scale: $crate::jni::sys::jfloat,
+        ) {
+            $crate::text_scale(env, scale);
         }
 
         // SAFETY: (no_mangle) unique JNI symbol; matches `nativeStop()`.
@@ -470,6 +482,10 @@ thread_local! {
     /// kept for the next `nativeStart` too.
     #[allow(clippy::missing_const_for_thread_local)]
     static DARK: Cell<bool> = const { Cell::new(false) };
+    /// The system font scale, from `nativeTextScale`; kept for the next
+    /// `nativeStart` too.
+    #[allow(clippy::missing_const_for_thread_local)]
+    static TEXT_SCALE: Cell<f32> = const { Cell::new(1.0) };
     #[allow(clippy::missing_const_for_thread_local)]
     static SAFE_AREA: Cell<[f32; 4]> = const { Cell::new([0.0; 4]) };
     /// The last `nativeResize` handled (threaded: Kotlin holds drawing
@@ -636,6 +652,7 @@ pub fn start(
         with_state(&mut env, "nativeStart", |dom, b| {
             dom.set_window(b, metrics(width, height, density, [0.0; 4]));
             dom.set_color_scheme(b, color_scheme_of(DARK.get()));
+            dom.set_text_scale(b, TEXT_SCALE.get());
             if let Some(saved) = RESTORE.with_borrow_mut(Option::take) {
                 dom.restore_state(&saved);
             }
@@ -783,6 +800,24 @@ pub fn color_scheme(mut env: JNIEnv<'_>, dark: jboolean) {
         }
         with_state(&mut env, "nativeColorScheme", |dom, b| {
             dom.set_color_scheme(b, color_scheme_of(dark));
+            dom.flush(b);
+        });
+    });
+}
+
+/// Implementation of `NilkActivity.nativeTextScale(scale)`: the system
+/// font scale (`Configuration.fontScale`). Text views already draw at it
+/// (sizes are in `sp`); this tells the app. Called before `nativeStart`.
+#[doc(hidden)]
+pub fn text_scale(mut env: JNIEnv<'_>, scale: jfloat) {
+    nilk_core::ffi_guard("nativeTextScale", (), || {
+        debug_assert_runtime_thread(&mut env);
+        TEXT_SCALE.set(scale);
+        if STATE.with_borrow(Option::is_none) {
+            return;
+        }
+        with_state(&mut env, "nativeTextScale", |dom, b| {
+            dom.set_text_scale(b, scale);
             dom.flush(b);
         });
     });

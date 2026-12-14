@@ -37,18 +37,25 @@ pub const WINDOW: Size = Size {
 /// that of the paragraph's style (runs don't change it). Words wrap greedily
 /// at `max_width` and `max_lines` truncates.
 pub fn measure_layout(layout: &TextLayout, max_width: Option<f32>) -> Size {
+    measure_layout_at(layout, max_width, 1.0)
+}
+
+/// [`measure_layout`] with the system text size at `scale`
+/// ([`use_text_scale`](nilk_core::use_text_scale)): font sizes are
+/// multiplied by it, as platforms draw them.
+pub fn measure_layout_at(layout: &TextLayout, max_width: Option<f32>, scale: f32) -> Size {
     // Each character with its advance.
     let chars: Vec<(char, f32)> = layout
         .runs
         .iter()
         .flat_map(|run| {
             let style = layout.run_style(run);
-            let advance = CHAR_WIDTH * style.font_size.unwrap_or(16.0) / 16.0
+            let advance = CHAR_WIDTH * style.font_size.unwrap_or(16.0) * scale / 16.0
                 + style.letter_spacing.unwrap_or(0.0);
             run.text.chars().map(move |c| (c, advance))
         })
         .collect();
-    let size = layout.style.font_size.unwrap_or(16.0);
+    let size = layout.style.font_size.unwrap_or(16.0) * scale;
     let line_height = match layout.style.height {
         Some(h) => size * h,
         None => LINE_HEIGHT * size / 16.0,
@@ -80,6 +87,12 @@ pub fn measure_layout(layout: &TextLayout, max_width: Option<f32>) -> Size {
     }
     let widest = lines.iter().copied().fold(0.0, f32::max);
     Size::new(widest, lines.len() as f32 * line_height)
+}
+
+/// The text scale the app was given, as a platform reads the system
+/// setting.
+fn system_text_scale() -> f32 {
+    nilk_core::untrack(nilk_core::use_text_scale)
 }
 
 /// [`measure_layout`] for unstyled text.
@@ -503,7 +516,11 @@ impl MockBackend {
         let n = self.node(node);
         match (n.kind, n.props.get("label")) {
             (NodeKind::Button, Some(PropValue::Str(label))) => {
-                Size::new(label.chars().count() as f32 * CHAR_WIDTH + 32.0, 40.0)
+                let scale = system_text_scale();
+                Size::new(
+                    label.chars().count() as f32 * CHAR_WIDTH * scale + 32.0,
+                    40.0f32.max(LINE_HEIGHT * scale + 16.0),
+                )
             }
             (NodeKind::Button, _) => Size::new(32, 40),
             (NodeKind::TextField, _) => {
@@ -634,7 +651,7 @@ impl Backend for MockBackend {
     fn measure_text(&mut self, text: &TextLayout, max_width: Option<f32>) -> Size {
         nilk_core::stats::native_call(text.text().len() + 8);
         self.text_measures += 1;
-        measure_layout(text, max_width)
+        measure_layout_at(text, max_width, system_text_scale())
     }
 
     /// One native call for the whole batch, as a platform backend makes.
@@ -642,7 +659,11 @@ impl Backend for MockBackend {
         let bytes: usize = texts.iter().map(|(t, _)| t.text().len() + 8).sum();
         nilk_core::stats::native_call(bytes);
         self.text_measures += texts.len();
-        texts.iter().map(|(t, w)| measure_layout(t, *w)).collect()
+        let scale = system_text_scale();
+        texts
+            .iter()
+            .map(|(t, w)| measure_layout_at(t, *w, scale))
+            .collect()
     }
 
     fn measure_node(&mut self, node: NodeId, max_width: Option<f32>) -> Size {
@@ -1010,6 +1031,24 @@ impl TestApp {
         app
     }
 
+    /// Like [`new`](Self::new), with the system text size at `scale` from
+    /// the first render.
+    pub fn with_text_scale(root: impl Into<Widget>, scale: f32) -> Self {
+        let mut app = TestApp::unmounted(root);
+        app.run(|dom, b| {
+            dom.set_window(
+                b,
+                WindowMetrics {
+                    size: WINDOW,
+                    ..WindowMetrics::default()
+                },
+            );
+            dom.set_text_scale(b, scale);
+            dom.rebuild(b);
+        });
+        app
+    }
+
     /// Mounts `root` as an app opened with deep link `url`, like a platform
     /// does when a link starts the app.
     pub fn opened_with(root: impl Into<Widget>, url: &str) -> Self {
@@ -1070,6 +1109,15 @@ impl TestApp {
     /// [`with_color_scheme`](Self::with_color_scheme).
     pub fn set_color_scheme(&mut self, scheme: nilk_core::ColorScheme) {
         self.run(|dom, b| dom.set_color_scheme(b, scheme));
+        self.flush();
+    }
+
+    /// Changes the system text size ([`use_text_scale`](nilk_core::use_text_scale)):
+    /// 2.0 is text twice as large. Text is measured again, and the app
+    /// flushes. To start at a scale, use
+    /// [`with_text_scale`](Self::with_text_scale).
+    pub fn set_text_scale(&mut self, scale: f32) {
+        self.run(|dom, b| dom.set_text_scale(b, scale));
         self.flush();
     }
 

@@ -105,3 +105,11 @@ fn settings_follow_the_system_mode() {
             .is_none()
     );
 }
+
+#[test]
+fn settings_show_the_system_text_size() {
+    let mut app = TestApp::opened_with(App::new(), "nilkrouter://settings");
+    assert!(app.tree().contains("Text size: 100%"), "{}", app.tree());
+    app.set_text_scale(1.3);
+    assert!(app.tree().contains("Text size: 130%"), "{}", app.tree());
+}

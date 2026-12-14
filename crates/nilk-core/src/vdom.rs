@@ -214,6 +214,7 @@ impl VirtualDom {
         hooks::set_window_signal(Some(window_signal));
         crate::lifecycle::set_app_state_signal(Some(Signal::new(crate::AppState::Active)));
         crate::color_scheme::set_signal(Some(Signal::new(crate::ColorScheme::Light)));
+        crate::text_scale::set_signal(Some(Signal::new(1.0)));
         let mut scopes = Arena::default();
         let root_scope = ScopeId(scopes.insert_with(|key| Scope {
             parent: None,
@@ -448,6 +449,23 @@ impl VirtualDom {
         if crate::color_scheme::set(scheme) {
             self.schedule(b);
         }
+    }
+
+    /// Reports the system's text size multiplier
+    /// ([`use_text_scale`](crate::use_text_scale)): 1.0 by default. Can be
+    /// called before [`rebuild`](Self::rebuild). After it, sends every
+    /// text's layout again, so native views apply the new size, and
+    /// re-measures.
+    pub fn set_text_scale(&mut self, b: &mut dyn Backend, scale: f32) {
+        if !crate::text_scale::set(scale) {
+            return;
+        }
+        for (&node, data) in &self.nodes {
+            if let Some(NodeCtx::Text(layout)) = self.taffy.get_node_context(data.taffy) {
+                b.set_text_layout(node, layout);
+            }
+        }
+        self.remeasure(b);
     }
 
     /// Runs the app's [`use_memory_warning`](crate::use_memory_warning)
@@ -1823,6 +1841,7 @@ impl Drop for VirtualDom {
         hooks::reset_contexts();
         hooks::set_window_signal(None);
         crate::color_scheme::set_signal(None);
+        crate::text_scale::set_signal(None);
         crate::task::reset();
         crate::lifecycle::reset();
         reactive::reset();

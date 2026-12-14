@@ -227,3 +227,33 @@ fn palette() -> Palette {
 In tests, `TestApp::with_color_scheme(App::new(), ColorScheme::Dark)`
 starts in dark mode, and `app.set_color_scheme(..)` switches modes
 (see [Testing](/docs/testing)).
+
+## Text size
+
+Text follows the system's text size setting (Android's *Font size*,
+iOS's *Dynamic Type*). A `font_size` is the size at 100%: at 200% a
+16 px text is drawn and measured at 32 px, so layout leaves room for it.
+
+`use_text_scale()` returns the setting as a multiplier: 1.0 by default,
+2.0 at 200%. The component re-renders when it changes. Use it where large
+text needs another layout, such as stacking what's normally a row:
+
+```rust
+#[component]
+fn Price(name: String, price: String) -> Widget {
+    if use_text_scale() > 1.5 {
+        ui! { Column(children: [Text(name), Text(price)]) }
+    } else {
+        ui! { Row(children: [Text(name), Spacer(), Text(price)]) }
+    }
+}
+```
+
+On Android 14 and later, large text grows less than the setting says
+(nonlinear font scaling), so treat it as a hint rather than an exact
+ratio. Changing it on Android restarts the activity: your saved signals
+survive it (see [Lifecycle](/docs/lifecycle#saved-state)). There is no
+per-text limit yet.
+
+Test at large sizes with `TestApp::with_text_scale(App::new(), 2.0)`, or
+change it while a test runs with `app.set_text_scale(2.0)`.

@@ -43,7 +43,7 @@
 //! its button before releasing it. [`stop`] unmounts the whole tree.
 #![cfg(target_os = "ios")]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 mod navigation;
 mod widgets;
@@ -87,7 +87,7 @@ use objc2_ui_kit::{
     UIView, UIViewAutoresizing, UIViewController, UIWindow, UIWindowScene,
 };
 use objc2_ui_kit::{
-    UIGestureRecognizer, UIImageView, UIKeyboardType, UILongPressGestureRecognizer,
+    UIFontMetrics, UIGestureRecognizer, UIImageView, UIKeyboardType, UILongPressGestureRecognizer,
     UIPanGestureRecognizer, UIReturnKeyType, UIScrollView,
     UIScrollViewContentInsetAdjustmentBehavior, UITapGestureRecognizer,
     UITextAutocapitalizationType, UITextBorderStyle, UITextField, UITextInputTraits,
@@ -234,7 +234,9 @@ define_class!(
             // SAFETY: UIKit requires overrides to call the superclass.
             let () = unsafe { msg_send![super(self), traitCollectionDidChange: previous] };
             nilk_core::ffi_guard("traitCollectionDidChange", (), || {
-                set_color_scheme(color_scheme_of(&self.traitCollection()));
+                let traits = self.traitCollection();
+                set_color_scheme(color_scheme_of(&traits));
+                set_text_scale(text_scale_of(&traits));
             });
         }
     }
@@ -279,6 +281,50 @@ fn color_scheme_of(traits: &UITraitCollection) -> nilk_core::ColorScheme {
     } else {
         nilk_core::ColorScheme::Light
     }
+}
+
+/// The Dynamic Type text size of a trait collection, as a multiple of the
+/// default size (1.0 at "Large").
+fn text_scale_of(traits: &UITraitCollection) -> f32 {
+    let metrics = UIFontMetrics::defaultMetrics();
+    (metrics.scaledValueForValue_compatibleWithTraitCollection(100.0, Some(traits)) / 100.0) as f32
+}
+
+/// Applies a new Dynamic Type text size now, or right after the current
+/// call into Rust if one is running: controls get new fonts here, texts
+/// when the core sends their layouts again.
+fn set_text_scale(scale: f32) {
+    if TEXT_SCALE.get() == f64::from(scale) {
+        return;
+    }
+    let busy = STATE.with(|cell| cell.try_borrow_mut().is_err());
+    if busy {
+        DispatchQueue::main().exec_async(move || {
+            nilk_core::ffi_guard("set_text_scale", (), || set_text_scale(scale));
+        });
+        return;
+    }
+    TEXT_SCALE.set(f64::from(scale));
+    if STATE.with_borrow(Option::is_none) {
+        return;
+    }
+    with_state("traitCollectionDidChange", |dom, b| {
+        for view in b.nodes.values() {
+            match view {
+                NativeView::Button { button, .. } => {
+                    if let Some(title) = button.titleLabel() {
+                        set_font(&title, FONT_SIZE);
+                    }
+                }
+                NativeView::Field(field) => {
+                    field.setFont(Some(&UIFont::systemFontOfSize(scaled(FONT_SIZE))));
+                }
+                _ => {}
+            }
+        }
+        dom.set_text_scale(b, scale);
+        dom.flush(b);
+    });
 }
 
 /// Reports the system's light or dark mode now, or right after the
@@ -441,6 +487,14 @@ thread_local! {
     /// The deep link that starts the app, from `nilk_open_url` before
     /// `nilk_start`.
     static LINK: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The Dynamic Type text size, as a multiple of the default: every
+    /// font size is multiplied by it.
+    static TEXT_SCALE: Cell<f64> = const { Cell::new(1.0) };
+}
+
+/// `size` (a `TextStyle` font size) at the Dynamic Type text size.
+fn scaled(size: f64) -> f64 {
+    size * TEXT_SCALE.get()
 }
 
 fn init_logging() {
@@ -555,6 +609,8 @@ pub fn start(scene: *mut c_void, root: impl Into<Widget>) {
             safe_area: EdgeInsets::ZERO,
         };
         let scheme = color_scheme_of(&scene.traitCollection());
+        let text_scale = text_scale_of(&scene.traitCollection());
+        TEXT_SCALE.set(f64::from(text_scale));
 
         STATE.with_borrow_mut(|s| {
             *s = Some(State {
@@ -573,6 +629,7 @@ pub fn start(scene: *mut c_void, root: impl Into<Widget>) {
             dom.set_window(b, first);
             // Before the first render, so it has the right colors.
             dom.set_color_scheme(b, scheme);
+            dom.set_text_scale(b, text_scale);
             if let Some(url) = LINK.with_borrow_mut(Option::take) {
                 dom.open_url(b, &url);
             }
@@ -1212,7 +1269,7 @@ fn ui_color(c: Color) -> Retained<UIColor> {
 /// The font for `style`: the system font (or `font_family`) at its size,
 /// weight and slant.
 fn ui_font(style: &TextStyle) -> Retained<UIFont> {
-    let size = style.font_size.map_or(FONT_SIZE, f64::from);
+    let size = scaled(style.font_size.map_or(FONT_SIZE, f64::from));
     let weight = style.font_weight.unwrap_or(FontWeight::NORMAL).0;
     let bold = weight >= 600;
     let mut traits = UIFontDescriptorSymbolicTraits::empty();
@@ -1340,7 +1397,7 @@ fn attributed(layout: &TextLayout) -> Retained<NSMutableAttributedString> {
         out.appendAttributedString(&piece);
     }
     if let Some(height) = layout.style.height {
-        let line = f64::from(height) * layout.style.font_size.map_or(FONT_SIZE, f64::from);
+        let line = f64::from(height) * scaled(layout.style.font_size.map_or(FONT_SIZE, f64::from));
         let paragraph = NSMutableParagraphStyle::new();
         paragraph.setMinimumLineHeight(line);
         paragraph.setMaximumLineHeight(line);
@@ -1410,8 +1467,9 @@ fn apply_text(label: &UILabel, layout: &TextLayout) {
     label.setNumberOfLines(lines);
 }
 
+/// Sets the system font at `size`, scaled to the Dynamic Type text size.
 fn set_font(label: &UILabel, size: f64) {
-    let font = UIFont::systemFontOfSize(size);
+    let font = UIFont::systemFontOfSize(scaled(size));
     // SAFETY: `font` is a valid, retained UIFont and we are on the main
     // thread (`UILabel` is main-thread-only, so `label` proves it). The
     // binding is `unsafe` only because the property is null_resettable;
@@ -1457,7 +1515,7 @@ impl Backend for IosBackend<'_> {
             NodeKind::TextField => {
                 let field = UITextField::new(self.mtm);
                 field.setBorderStyle(UITextBorderStyle::RoundedRect);
-                field.setFont(Some(&UIFont::systemFontOfSize(FONT_SIZE as _)));
+                field.setFont(Some(&UIFont::systemFontOfSize(scaled(FONT_SIZE))));
                 let target = self.target(id);
                 // SAFETY: `onEditingChanged:` is an action of `EventTarget`
                 // taking the field; the control doesn't retain the target,
