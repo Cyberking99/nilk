@@ -161,7 +161,8 @@ See [State and hooks](/docs/state).
 
 ## What's different
 
-- **Native views.** A `Text` is a `TextView` or `UILabel`, and a `Button`
+- **Native views.** A `Text` is laid out by the platform's own text engine
+  (Android's `StaticLayout`, a `UILabel` on iOS), and a `Button` looks like
   the platform's button, so they look and behave natively. There's no
   `CustomPaint`, `Transform` or animation framework yet.
 - **No Material or Cupertino libraries.** Build those looks from

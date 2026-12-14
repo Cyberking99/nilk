@@ -36,13 +36,13 @@ roles for other widgets are coming in
 the input method editor and soft keyboard for text fields, the user's
 font scale, and dark mode following the system setting.
 
-Today those views come from `android.widget`: `TextView` for `Text`,
-`Button`, `EditText` for `TextField`, `ImageView` for `Image`,
-`ScrollView` for `ScrollView`, and `Toolbar` for a screen header,
-among others. Google has put `android.widget` in maintenance mode, so
-the backend is moving off it one widget at a time; widgets that have
-moved are drawn by Nilk as plain `View`s, and the Rust API does not
-change as widgets move. Progress is tracked in
+Google has put `android.widget` in maintenance mode, so the backend is
+moving off it one widget at a time. `Text`, `Button`, `Image`,
+`ScrollView` and the tab bar have moved: Nilk draws them as plain
+`View`s, with the platform's own text layout (`StaticLayout`) and
+the theme's styles, so they look and behave as before. `TextField` is
+still an `EditText`, and a screen header a `Toolbar`. The Rust API does
+not change as widgets move. Progress is tracked in
 [#183](https://github.com/Nilk-Framework/nilk/issues/183), and this
 section will be updated as widgets move.
 
