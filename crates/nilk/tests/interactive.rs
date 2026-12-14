@@ -2,7 +2,7 @@
 //! syntaxes.
 
 use nilk::prelude::*;
-use nilk::{Event, EventKind, NodeKind, PropValue, Rect, Size};
+use nilk::{EventKind, NodeKind, PropValue, Rect, Size};
 use nilk_test::TestApp;
 
 // ---------------------------------------------------------------------------
@@ -103,6 +103,36 @@ fn gesture_detector_reports_taps_and_drags() {
     app.drag(detector, &[(5.0, 0.0), (5.0, -3.0)]);
     assert_eq!(dragged.get(), (10.0, -3.0));
     assert!(ended.get());
+}
+
+#[test]
+fn gesture_detector_reports_double_taps_and_long_presses() {
+    let double_tapped = Signal::new((0.0, 0.0));
+    let long_pressed = Signal::new((0.0, 0.0));
+    let mut app = TestApp::with(move || {
+        GestureDetector::new()
+            .on_double_tap(move |t: TapEvent| {
+                double_tapped.set((t.local_position.dx, t.local_position.dy))
+            })
+            .on_long_press(move |t: TapEvent| {
+                long_pressed.set((t.local_position.dx, t.local_position.dy))
+            })
+            .child(text!(
+                "double: {double_tapped():?}, long: {long_pressed():?}"
+            ))
+            .into()
+    });
+    let detector = app.nth(NodeKind::View, 1);
+
+    app.double_tap(detector, 10.5, 20.25);
+    assert_eq!(double_tapped.get(), (10.5, 20.25));
+    assert_eq!(long_pressed.get(), (0.0, 0.0));
+    app.text_node("double: (10.5, 20.25), long: (0.0, 0.0)");
+
+    app.long_press(detector, 30.25, 40.5);
+    assert_eq!(long_pressed.get(), (30.25, 40.5));
+    assert_eq!(double_tapped.get(), (10.5, 20.25));
+    app.text_node("double: (10.5, 20.25), long: (30.25, 40.5)");
 }
 
 #[test]
@@ -235,11 +265,11 @@ fn an_image_takes_its_natural_size_once_loaded() {
     assert_eq!(app.frame(image), Rect::new(180.0, 320.0, 0.0, 0.0));
     assert!(app.backend.listens(image, EventKind::ImageLoad));
 
-    app.send(image, Event::ImageLoaded(Size::new(100, 50)));
+    app.load_image(image, Size::new(100, 50));
     assert_eq!(app.frame(image), Rect::new(130.0, 295.0, 100.0, 50.0));
 
     // Larger than the window: scaled down, keeping the aspect ratio.
-    app.send(image, Event::ImageLoaded(Size::new(720, 100)));
+    app.load_image(image, Size::new(720, 100));
     assert_eq!(app.frame(image), Rect::new(0.0, 295.0, 360.0, 50.0));
 }
 
@@ -249,14 +279,14 @@ fn an_image_with_a_size_keeps_it() {
         TestApp::new(Center::new().child(Image::network("https://x/a.jpg").width(80).height(60)));
     let image = app.nth(NodeKind::Image, 0);
     assert_eq!(app.frame(image), Rect::new(140.0, 290.0, 80.0, 60.0));
-    app.send(image, Event::ImageLoaded(Size::new(400, 400)));
+    app.load_image(image, Size::new(400, 400));
     assert_eq!(app.frame(image), Rect::new(140.0, 290.0, 80.0, 60.0));
     drop(app);
 
     // Only the width: the height follows the aspect ratio.
     let mut app = TestApp::new(Center::new().child(Image::network("https://x/b.jpg").width(80)));
     let image = app.nth(NodeKind::Image, 0);
-    app.send(image, Event::ImageLoaded(Size::new(400, 200)));
+    app.load_image(image, Size::new(400, 200));
     assert_eq!(app.frame(image), Rect::new(140.0, 300.0, 80.0, 40.0));
 }
 
@@ -284,14 +314,14 @@ fn placeholder_then_image_or_error() {
         Rect::new(168.0, 310.0, 24.0, 20.0)
     );
 
-    app.send(image, Event::ImageLoaded(Size::new(10, 10)));
+    app.load_image(image, Size::new(10, 10));
     assert_eq!(app.shape(), "View\n  Image \"https://x/p.jpg\"\n");
     drop(app);
 
     let mut app = TestApp::new(Center::new().child(photo()));
     let image = app.nth(NodeKind::Image, 0);
     app.log();
-    app.send(image, Event::ImageFailed("404".into()));
+    app.fail_image(image, "404");
     // The native image stays; only the overlay changes.
     assert_eq!(
         app.shape(),
@@ -309,7 +339,7 @@ fn a_new_src_starts_loading_again() {
             .into()
     });
     let image = app.nth(NodeKind::Image, 0);
-    app.send(image, Event::ImageLoaded(Size::new(10, 10)));
+    app.load_image(image, Size::new(10, 10));
     assert_eq!(app.shape(), "View\n  Image \"a\"\n");
     app.update(|| src.set("b".into()));
     assert_eq!(app.shape(), "View\n  Image \"b\"\n  Text \"loading\"\n");
@@ -382,10 +412,7 @@ fn interactive_widgets_are_identical_in_both_syntaxes() {
         let detector = app.nth(NodeKind::View, 1);
         app.tap(detector, 1.0, 1.0);
         app.type_text(app.field(0), "Ada L");
-        app.send(
-            app.nth(NodeKind::Image, 1),
-            Event::ImageLoaded(Size::new(30, 20)),
-        );
+        app.load_image(app.nth(NodeKind::Image, 1), Size::new(30, 20));
         log.extend(app.log());
         (log, app.tree())
     };
