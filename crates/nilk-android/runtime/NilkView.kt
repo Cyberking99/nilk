@@ -239,6 +239,7 @@ open class NilkView(context: Context) : ViewGroup(context) {
             // its layout (re-setting it would move the cursor).
             is android.widget.EditText -> v.requestLayout()
             is TextView -> v.text = v.text
+            is NilkButton -> v.themeChanged()
             is ViewGroup -> for (i in 0 until v.childCount) relayoutText(v.getChildAt(i))
         }
     }
@@ -568,6 +569,7 @@ open class NilkView(context: Context) : ViewGroup(context) {
                 is NilkTabs -> view.themeChanged()
                 is NilkText -> if (!view.appColor) view.setTextColor(colors)
                 is NilkField -> view.themeChanged()
+                is NilkButton -> view.themeChanged()
             }
             if (view is ViewGroup) {
                 for (i in 0 until view.childCount) recolor(view.getChildAt(i), colors)
