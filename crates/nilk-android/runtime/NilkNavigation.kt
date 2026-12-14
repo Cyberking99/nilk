@@ -16,7 +16,8 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toolbar
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Navigation's native containers: sizes in dp, as Rust's. */
@@ -121,7 +122,7 @@ object NilkNav {
 
 /**
  * A screen of a [NilkNavigator] or a tab of [NilkTabs]: Rust lays out its
- * content, below its [header] (an `android.widget.Toolbar`) if it has one.
+ * content, below its [header] (a [NilkHeader]) if it has one.
  * Opaque, so the screen below it doesn't show through while it moves.
  */
 class NilkScreen(context: Context) : NilkView(context) {
@@ -149,7 +150,7 @@ class NilkScreen(context: Context) : NilkView(context) {
         set(v) { field = v; updateBar() }
     /** The status bar above the header, in dp. */
     var statusDp = 0f
-    private var bar: Toolbar? = null
+    private var bar: NilkHeader? = null
 
     init {
         applyColors()
@@ -164,24 +165,25 @@ class NilkScreen(context: Context) : NilkView(context) {
             bar = null
             return
         }
-        val t = bar ?: Toolbar(context).also {
+        val t = bar ?: NilkHeader(context).also {
             it.elevation = NilkNav.dp(this, 2f).toFloat()
             it.title = title
-            it.setNavigationOnClickListener { _ -> (context as NilkActivity).goBack() }
+            it.onNavigation = { (context as NilkActivity).goBack() }
             bar = it
             applyColors()
             // Last: Rust's children keep their indices.
             addView(it)
         }
         if (canGoBack) {
-            t.navigationIcon = if (modal) {
-                context.getDrawable(android.R.drawable.ic_menu_close_clear_cancel)
-            } else {
-                NilkNav.themeDrawable(context, android.R.attr.homeAsUpIndicator)
-            }
-            t.navigationContentDescription = if (modal) "Close" else "Back"
+            t.setNavigation(
+                if (modal) {
+                    context.getDrawable(android.R.drawable.ic_menu_close_clear_cancel)
+                } else {
+                    NilkNav.themeDrawable(context, android.R.attr.homeAsUpIndicator)
+                },
+                if (modal) "Close" else "Back")
         } else {
-            t.navigationIcon = null
+            t.setNavigation(null, null)
         }
     }
 
@@ -197,9 +199,10 @@ class NilkScreen(context: Context) : NilkView(context) {
         setBackgroundColor(background)
         bar?.let {
             it.setBackgroundColor(background)
-            // Set, not left to the Toolbar: one made after a switch to dark
-            // mode still drew its title in the light theme's colour.
-            it.setTitleTextColor(NilkNav.themeColor(context, android.R.attr.textColorPrimary))
+            // Set, not left to the theme's title appearance: a header made
+            // after a switch to dark mode drew its title in the light
+            // theme's colour.
+            it.setTitleColor(NilkNav.themeColor(context, android.R.attr.textColorPrimary))
         }
     }
 
@@ -523,3 +526,247 @@ class NilkTabs(context: Context) : NilkView(context) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }
+
+/**
+ * A screen's header: a navigation button (back or close) at the start and
+ * the title after it, laid out below the status bar (its top padding) as
+ * the theme's `toolbarStyle` lays out an `android.widget.Toolbar`: the
+ * title at the content inset (or the larger inset after a navigation
+ * button), both centred vertically. Drawn by Nilk (#173).
+ */
+class NilkHeader(context: Context) : ViewGroup(context) {
+    private val button = NilkHeaderButton(context)
+    private val titleView = NilkHeaderTitle(context)
+    private val insetStart: Int
+    private val insetEnd: Int
+    private val insetWithNavigation: Int
+
+    var title: String?
+        get() = titleView.text
+        set(v) { titleView.text = v }
+
+    /** Called when the navigation button is pressed. */
+    var onNavigation: (() -> Unit)? = null
+
+    init {
+        val attrs = intArrayOf(
+            android.R.attr.contentInsetStart,
+            android.R.attr.contentInsetEnd,
+            android.R.attr.titleTextAppearance,
+            android.R.attr.contentInsetStartWithNavigation,
+        )
+        val sorted = attrs.sortedArray()
+        val a = context.obtainStyledAttributes(null, sorted, android.R.attr.toolbarStyle, 0)
+        try {
+            fun at(attr: Int) = sorted.indexOf(attr)
+            insetStart = a.getDimensionPixelOffset(at(android.R.attr.contentInsetStart), NilkNav.dp(this, 16f))
+            insetEnd = a.getDimensionPixelOffset(at(android.R.attr.contentInsetEnd), 0)
+            insetWithNavigation = a.getDimensionPixelOffset(
+                at(android.R.attr.contentInsetStartWithNavigation), NilkNav.dp(this, 72f))
+            titleView.setAppearance(a.getResourceId(at(android.R.attr.titleTextAppearance), 0))
+        } finally {
+            a.recycle()
+        }
+        button.setOnClickListener { onNavigation?.invoke() }
+        button.visibility = GONE
+        addView(button)
+        addView(titleView)
+    }
+
+    /** The navigation button's icon and description; null hides it. */
+    fun setNavigation(icon: Drawable?, description: String?) {
+        button.icon = icon
+        button.contentDescription = description
+        button.visibility = if (icon != null) VISIBLE else GONE
+        requestLayout()
+    }
+
+    fun setTitleColor(color: Int) = titleView.setColor(color)
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val height = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(width, height)
+        val content = max(height - paddingTop - paddingBottom, 0)
+        val buttonWidth = if (button.visibility != GONE) max(button.minimumWidth, content) else 0
+        button.measure(
+            MeasureSpec.makeMeasureSpec(buttonWidth, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(content, MeasureSpec.EXACTLY))
+        val available = max(width - titleStart() - insetEnd - paddingLeft - paddingRight, 0)
+        titleView.measure(
+            MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST),
+            MeasureSpec.makeMeasureSpec(content, MeasureSpec.AT_MOST))
+    }
+
+    /** Where the title starts, from the start edge. */
+    private fun titleStart(): Int =
+        if (button.visibility != GONE) max(button.measuredWidth, insetWithNavigation) else insetStart
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val width = r - l
+        val content = b - t - paddingTop - paddingBottom
+        val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
+        fun place(v: View, start: Int) {
+            val top = paddingTop + (content - v.measuredHeight) / 2
+            val left = if (rtl) width - paddingRight - start - v.measuredWidth else paddingLeft + start
+            v.layout(left, top, left + v.measuredWidth, top + v.measuredHeight)
+        }
+        if (button.visibility != GONE) place(button, 0)
+        place(titleView, titleStart())
+    }
+
+    // Touches on the header don't reach what's below it, as on a Toolbar.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean = true
+}
+
+/**
+ * A header's navigation button: its icon centred, unscaled, in a square
+ * the header's height (at least 56 dp), with a borderless ripple, as the
+ * theme's toolbar navigation `ImageButton`.
+ */
+class NilkHeaderButton(context: Context) : View(context) {
+    /** Takes the button's state, as an ImageView's drawable does: the
+     *  theme tints the back arrow by state (dimmed when disabled). */
+    var icon: Drawable? = null
+        set(v) {
+            field?.callback = null
+            field = v
+            v?.callback = this
+            v?.state = drawableState
+            invalidate()
+        }
+
+    override fun drawableStateChanged() {
+        super.drawableStateChanged()
+        icon?.let { if (it.isStateful && it.setState(drawableState)) invalidate() }
+    }
+
+    override fun verifyDrawable(who: Drawable): Boolean = who === icon || super.verifyDrawable(who)
+
+    override fun jumpDrawablesToCurrentState() {
+        super.jumpDrawablesToCurrentState()
+        icon?.jumpToCurrentState()
+    }
+
+    init {
+        minimumWidth = NilkNav.dp(this, 56f)
+        isClickable = true
+        isFocusable = true
+        NilkNav.themeDrawable(context, android.R.attr.selectableItemBackgroundBorderless)
+            ?.let { background = it }
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val d = icon ?: return
+        val w = d.intrinsicWidth
+        val h = d.intrinsicHeight
+        // As ImageView's CENTER: rounded to whole pixels, not scaled.
+        val x = Math.round((width - paddingLeft - paddingRight - w) * 0.5f) + paddingLeft
+        val y = Math.round((height - paddingTop - paddingBottom - h) * 0.5f) + paddingTop
+        d.setBounds(0, 0, w, h)
+        canvas.save()
+        canvas.clipRect(0, 0, width, height)
+        canvas.translate(x.toFloat(), y.toFloat())
+        d.draw(canvas)
+        canvas.restore()
+    }
+
+    override fun getAccessibilityClassName(): CharSequence = "android.widget.ImageButton"
+}
+
+/**
+ * A header's title: one line, cut with an ellipsis, in the theme's toolbar
+ * title appearance, drawn as a wrap-content `TextView` (and clipped to its
+ * box as one).
+ */
+class NilkHeaderTitle(context: Context) : View(context) {
+    private val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        density = resources.displayMetrics.density
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 20f, resources.displayMetrics)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+    private var layout: android.text.Layout? = null
+
+    var text: String? = null
+        set(v) {
+            if (v == field) return
+            field = v
+            layout = null
+            requestLayout()
+            invalidate()
+        }
+
+    /** Reads size and font from a text appearance (0: keep the defaults). */
+    fun setAppearance(res: Int) {
+        if (res == 0) return
+        val attrs = intArrayOf(
+            android.R.attr.textSize, android.R.attr.textStyle, android.R.attr.fontFamily,
+        ).sortedArray()
+        val a = context.obtainStyledAttributes(res, attrs)
+        try {
+            val size = a.getDimensionPixelSize(attrs.indexOf(android.R.attr.textSize), -1)
+            if (size > 0) paint.textSize = size.toFloat()
+            val style = a.getInt(attrs.indexOf(android.R.attr.textStyle), Typeface.NORMAL)
+            val family = a.getString(attrs.indexOf(android.R.attr.fontFamily))
+            if (family != null || style != Typeface.NORMAL) paint.typeface = Typeface.create(family, style)
+        } finally {
+            a.recycle()
+        }
+        layout = null
+    }
+
+    fun setColor(color: Int) {
+        paint.color = color
+        invalidate()
+    }
+
+    private fun layoutFor(max: Int): android.text.Layout {
+        layout?.takeIf { it.width <= max }?.let { return it }
+        val full = text.orEmpty()
+        val shown = android.text.TextUtils.ellipsize(
+            full, paint, max.toFloat(), android.text.TextUtils.TruncateAt.END)
+        val metrics = android.text.BoringLayout.isBoring(shown, paint)
+        val l = if (metrics != null) {
+            android.text.BoringLayout.make(
+                shown, paint, min(metrics.width, max).coerceAtLeast(0),
+                android.text.Layout.Alignment.ALIGN_NORMAL, 1f, 0f, metrics, true)
+        } else {
+            val w = min(kotlin.math.ceil(android.text.Layout.getDesiredWidth(shown, paint)).toInt(), max)
+            android.text.StaticLayout.Builder.obtain(shown, 0, shown.length, paint, w.coerceAtLeast(0))
+                .setIncludePad(true)
+                .setMaxLines(1)
+                .setUseLineSpacingFromFallbacks(true)
+                .build()
+        }
+        layout = l
+        return l
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val max = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+            Int.MAX_VALUE
+        } else {
+            MeasureSpec.getSize(widthMeasureSpec)
+        }
+        layout = null
+        val l = layoutFor(max)
+        setMeasuredDimension(l.width, l.height)
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val l = layoutFor(width)
+        canvas.save()
+        canvas.clipRect(0, 0, width, height)
+        l.draw(canvas)
+        canvas.restore()
+    }
+
+    override fun getAccessibilityClassName(): CharSequence = "android.widget.TextView"
+
+    override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.text = text
+    }
+}
+
