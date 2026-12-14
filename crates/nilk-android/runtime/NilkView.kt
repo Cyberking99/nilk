@@ -1,8 +1,6 @@
 package dev.nilk
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.DashPathEffect
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
@@ -20,7 +18,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowInsets
-import android.widget.TextView
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -232,13 +229,13 @@ open class NilkView(context: Context) : ViewGroup(context) {
         }
     }
 
-    /** Makes every TextView rebuild its text layout with the current font. */
+    /** Makes every text rebuild its layout with the current font. */
     private fun relayoutText(v: View) {
         when (v) {
             // Setting the same text rebuilds the layout. Editable text keeps
             // its layout (re-setting it would move the cursor).
             is android.widget.EditText -> v.requestLayout()
-            is TextView -> v.text = v.text
+            is NilkText -> v.relayout()
             is NilkButton -> v.themeChanged()
             is ViewGroup -> for (i in 0 until v.childCount) relayoutText(v.getChildAt(i))
         }
@@ -492,12 +489,12 @@ open class NilkView(context: Context) : ViewGroup(context) {
         }
 
         /**
-         * The TextView that measures text, per thread: the main thread's,
+         * The [NilkText] that measures text, per thread: the main thread's,
          * or the runtime's own thread's (where it is never attached to a
          * window, like the views `AsyncLayoutInflater` inflates off the
          * main thread), with the [fontGeneration] it was made in.
          */
-        private val measurer = ThreadLocal<Pair<Int, TextView>>()
+        private val measurer = ThreadLocal<Pair<Int, NilkText>>()
         /** Bumped by the main thread when fonts change: measurers are remade. */
         @Volatile
         private var fontGeneration = 0
@@ -506,7 +503,7 @@ open class NilkView(context: Context) : ViewGroup(context) {
         private var measuredProbe = Float.NaN
         private const val PROBE = "Mwil 0123"
 
-        private fun probe(t: TextView) = android.text.Layout.getDesiredWidth(PROBE, t.paint)
+        private fun probe(t: NilkText) = android.text.Layout.getDesiredWidth(PROBE, t.paint)
 
         /** Whether text would now measure differently; resets the measurers if so. */
         fun fontsChanged(context: Context): Boolean {
@@ -516,9 +513,9 @@ open class NilkView(context: Context) : ViewGroup(context) {
             return true
         }
 
-        /** A TextView configured like the ones Rust creates for `Text`. */
+        /** A text view configured like the ones Rust creates for `Text`. */
         @JvmStatic
-        fun newText(context: Context): TextView {
+        fun newText(context: Context): NilkText {
             val t = NilkText(context)
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, DEFAULT_TEXT_SP)
             return t
@@ -537,9 +534,6 @@ open class NilkView(context: Context) : ViewGroup(context) {
             val generation = fontGeneration
             val tv = measurer.get()?.takeIf { it.first == generation }?.second
                 ?: newText(context.applicationContext).also {
-                    // TextView.setText reads its LayoutParams once it has been
-                    // measured, and this one is never attached to a parent.
-                    it.layoutParams = Frame()
                     measurer.set(generation to it)
                 }
             applyText(tv, runs, families, styles, params)
@@ -547,7 +541,7 @@ open class NilkView(context: Context) : ViewGroup(context) {
             return measure(tv, maxWidthDp)
         }
 
-        /** Default text colors of a fresh TextView (to restore them). */
+        /** Default text colors of a fresh text view (to restore them). */
         @Volatile
         private var defaultColors: android.content.res.ColorStateList? = null
 
@@ -585,7 +579,7 @@ open class NilkView(context: Context) : ViewGroup(context) {
          */
         @JvmStatic
         fun applyText(
-            tv: TextView, runs: Array<String>, families: Array<String?>,
+            tv: NilkText, runs: Array<String>, families: Array<String?>,
             styles: IntArray, params: IntArray,
         ) {
             val ctx = tv.context
@@ -594,11 +588,11 @@ open class NilkView(context: Context) : ViewGroup(context) {
             tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, textPx(ctx, size, base.maxFontScale))
             val colors = defaultColors ?: newText(ctx).textColors.also { defaultColors = it }
             if (base.color != null) tv.setTextColor(base.color) else tv.setTextColor(colors)
-            (tv as? NilkText)?.appColor = base.color != null
+            tv.appColor = base.color != null
             tv.typeface = typeface(base)
             tv.letterSpacing = (base.letterSpacing ?: 0f) / size
             if (base.height != null && Build.VERSION.SDK_INT >= 28) {
-                tv.lineHeight = textPx(ctx, base.height * size, base.maxFontScale).roundToInt()
+                tv.setLineHeight(textPx(ctx, base.height * size, base.maxFontScale).roundToInt())
             } else {
                 tv.setLineSpacing(0f, 1f)
             }
@@ -632,8 +626,8 @@ open class NilkView(context: Context) : ViewGroup(context) {
             tv.setHorizontallyScrolling(params[3] == 0)
 
             // A weight, slant or family other than the default goes in a
-            // span even for one run: some ROMs (MIUI) replace a TextView's
-            // typeface with the system font after it is set.
+            // span even for one run: some ROMs (MIUI) replace the typeface
+            // of text drawn in the system font with their own.
             val plainFont = base.weight == 400 && !base.italic && base.family == null
             val plain = runs.size == 1 && families[1] == families[0] && plainFont &&
                 base.wordSpacing == null && !base.drawsDecoration &&
@@ -851,16 +845,16 @@ open class NilkView(context: Context) : ViewGroup(context) {
             view.forceLayout()
             view.measure(widthSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
             var width = view.measuredWidth.toFloat()
-            // Wrapped text: TextView takes all the width it may; report the
-            // widest line instead (Rust applies the width basis).
-            val layout = (view as? TextView)?.layout
+            // Wrapped text takes all the width it may; report the widest
+            // line instead (Rust applies the width basis).
+            val layout = (view as? NilkText)?.layout
             if (layout != null && layout.lineCount > 1) {
                 var widest = 0f
                 for (i in 0 until layout.lineCount) widest = maxOf(widest, layout.getLineWidth(i))
-                width = ceil(widest) + view.totalPaddingLeft + view.totalPaddingRight
+                width = ceil(widest) + view.paddingLeft + view.paddingRight
             }
             val height = view.measuredHeight
-            // Measuring rebuilt the view's layout (a TextView's text layout)
+            // Measuring rebuilt the view's layout (a text's layout)
             // for its natural size. If its frame doesn't change, nothing
             // would measure it at the frame again: do it now.
             val f = view.layoutParams as? Frame
@@ -876,95 +870,5 @@ open class NilkView(context: Context) : ViewGroup(context) {
         private fun pack(w: Float, h: Float): Long =
             (java.lang.Float.floatToRawIntBits(w).toLong() shl 32) or
                 (java.lang.Float.floatToRawIntBits(h).toLong() and 0xffffffffL)
-    }
-}
-
-/**
- * A text decoration the paint can't draw (a color of its own, or a double,
- * dotted, dashed or wavy line): [NilkText] draws it over its text.
- * [kind] is the decoration (1 underline, 2 line-through, 3 both), [style]
- * the line (0 solid, 1 double, 2 dotted, 3 dashed, 4 wavy), [sizePx] the
- * text size it is placed by.
- */
-class DecorSpan(val kind: Int, val color: Int?, val style: Int, val sizePx: Float)
-
-/** A TextView that also draws its [DecorSpan]s. */
-class NilkText(context: Context) : TextView(context) {
-    /** Its text has a `color`, which a switch to or from dark mode keeps. */
-    var appColor = false
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val path = Path()
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val text = text as? Spanned ?: return
-        val spans = text.getSpans(0, text.length, DecorSpan::class.java)
-        if (spans.isEmpty()) return
-        val layout = layout ?: return
-        canvas.save()
-        canvas.translate((compoundPaddingLeft - scrollX).toFloat(),
-            (extendedPaddingTop - scrollY).toFloat())
-        for (span in spans) {
-            val start = text.getSpanStart(span)
-            val end = text.getSpanEnd(span)
-            if (start >= end) continue
-            // Skia's standard metrics: underline 1/9 em below the baseline,
-            // strike 6/21 em above, both 1/18 em thick.
-            val t = maxOf(1f, span.sizePx / 18f)
-            linePaint.strokeWidth = t
-            linePaint.color = span.color ?: currentTextColor
-            linePaint.pathEffect = when (span.style) {
-                2 -> DashPathEffect(floatArrayOf(0f, 2 * t), 0f)
-                3 -> DashPathEffect(floatArrayOf(4 * t, 2 * t), 0f)
-                else -> null
-            }
-            linePaint.strokeCap = if (span.style == 2) Paint.Cap.ROUND else Paint.Cap.BUTT
-            for (line in layout.getLineForOffset(start)..layout.getLineForOffset(end - 1)) {
-                val lineEnd = layout.getLineEnd(line)
-                val s = maxOf(start, layout.getLineStart(line))
-                var e = minOf(end, lineEnd)
-                // Not under the spaces (or newline) a line breaks after.
-                if (e == lineEnd) while (e > s && text[e - 1].isWhitespace()) e--
-                if (e <= s) continue
-                val x1 = layout.getPrimaryHorizontal(s)
-                val x2 = if (e == lineEnd) layout.getLineRight(line) else layout.getPrimaryHorizontal(e)
-                val left = minOf(x1, x2)
-                val right = maxOf(x1, x2)
-                val baseline = layout.getLineBaseline(line).toFloat()
-                if (span.kind == 1 || span.kind == 3) {
-                    drawLine(canvas, span.style, left, right, baseline + span.sizePx / 9f, t, 1f)
-                }
-                if (span.kind == 2 || span.kind == 3) {
-                    drawLine(canvas, span.style, left, right, baseline - span.sizePx * 6f / 21f, t, -1f)
-                }
-            }
-        }
-        canvas.restore()
-    }
-
-    /** A line at [y]; a double one adds its second line away from the text ([away]). */
-    private fun drawLine(canvas: Canvas, style: Int, left: Float, right: Float, y: Float,
-                         t: Float, away: Float) {
-        when (style) {
-            1 -> {
-                canvas.drawLine(left, y, right, y, linePaint)
-                canvas.drawLine(left, y + away * 2 * t, right, y + away * 2 * t, linePaint)
-            }
-            4 -> {
-                // Half waves 3t long, t high either side of the line.
-                path.reset()
-                path.moveTo(left, y)
-                var x = left
-                var up = true
-                while (x < right) {
-                    val next = minOf(right, x + 3 * t)
-                    path.quadTo((x + next) / 2, if (up) y - 2 * t else y + 2 * t, next, y)
-                    x = next
-                    up = !up
-                }
-                canvas.drawPath(path, linePaint)
-            }
-            else -> canvas.drawLine(left, y, right, y, linePaint)
-        }
     }
 }

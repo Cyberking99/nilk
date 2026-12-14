@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.EditText
-import android.widget.TextView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -250,10 +249,10 @@ object NilkCommands {
                 }
                 TEXT -> {
                     val v = view(buf.long)
-                    (v as TextView).text = str(buf)
+                    (v as NilkText).text = str(buf)
                 }
                 TEXT_LAYOUT -> {
-                    val v = view(buf.long) as TextView
+                    val v = view(buf.long) as NilkText
                     val t = textLayout(buf)
                     NilkView.applyText(v, t.runs, t.families, t.styles, t.params)
                 }
