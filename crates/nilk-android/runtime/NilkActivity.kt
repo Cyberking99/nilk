@@ -323,6 +323,20 @@ class NilkActivity : Activity() {
         }
     }
 
+    /**
+     * The theme's window background, read again: the window set it once,
+     * when the activity was created, and keeps it across a switch to or
+     * from dark mode.
+     */
+    private fun setWindowBackground() {
+        val a = theme.obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground))
+        try {
+            a.getDrawable(0)?.let { window.setBackgroundDrawable(it) }
+        } finally {
+            a.recycle()
+        }
+    }
+
     /** Called by the root [NilkView] once attached to the window. */
     fun onRootAttached() = rt { nativeRemeasure() }
 
@@ -333,6 +347,7 @@ class NilkActivity : Activity() {
             // take the new theme's colours here.
             night = !night
             setSystemBarIcons()
+            setWindowBackground()
             NilkView.applyTheme(findViewById(android.R.id.content))
             val dark = night
             rt { nativeColorScheme(dark) }
