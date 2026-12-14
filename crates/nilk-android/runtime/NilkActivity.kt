@@ -100,6 +100,10 @@ class NilkActivity : Activity() {
         }
         // Before the first render, so it has the theme's colours.
         rt { nativeColorScheme(night) }
+        // Text views draw at it already (sizes are in sp); the app reads it.
+        // Changing it recreates the activity (it isn't in configChanges).
+        val fontScale = resources.configuration.fontScale
+        rt { nativeTextScale(fontScale) }
         rt { nativeStart(this, m.widthPixels / m.density, m.heightPixels / m.density, m.density) }
         if (Build.VERSION.SDK_INT >= 34) {
             // Predictive back: the navigator that would pop follows the
@@ -450,6 +454,7 @@ class NilkActivity : Activity() {
     private external fun nativeBack(): Boolean
     private external fun nativeOpenUrl(url: String)
     private external fun nativeColorScheme(dark: Boolean)
+    private external fun nativeTextScale(scale: Float)
     private external fun nativeStop()
     private external fun nativeAppState(state: Int)
     private external fun nativeMemoryWarning()

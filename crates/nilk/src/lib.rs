@@ -144,7 +144,7 @@ pub mod prelude {
         use_app_state, use_back_handler, use_color_scheme, use_context, use_deep_link, use_effect,
         use_future, use_hook, use_memo, use_memory_warning, use_navigation, use_navigator,
         use_resource, use_route_params, use_safe_area, use_saved_signal, use_screen_options,
-        use_scroll_controller, use_signal, use_tabs, use_window, widgets,
+        use_scroll_controller, use_signal, use_tabs, use_text_scale, use_window, widgets,
     };
 }
 

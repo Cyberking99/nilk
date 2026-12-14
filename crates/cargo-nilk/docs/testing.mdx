@@ -40,6 +40,7 @@ fn counts_presses() {
 | `TestApp::new(App::new())` | Mounts a component in a 360 × 640 window. |
 | `TestApp::with_window(root, size)` | In a window of another size. |
 | `TestApp::with_color_scheme(root, ColorScheme::Dark)` | With the system in dark mode from the first render. |
+| `TestApp::with_text_scale(root, 2.0)` | With the system text size at 200%: text is measured at twice its size. |
 | `TestApp::with(\|\| ..)` | Mounts a closure as the root component. It may use hooks. |
 
 Only one app can exist per thread at a time. Drop one (`drop(app)`) before
@@ -79,8 +80,8 @@ making the next in the same test.
   `use_resource`), applies their results and flushes, repeating while
   results start more tasks. It panics after 5 seconds.
 - `app.set_app_state(AppState::Background)`, `app.memory_warning()`,
-  `app.resize(size)` and `app.set_color_scheme(ColorScheme::Dark)` play
-  what the system does.
+  `app.resize(size)`, `app.set_color_scheme(ColorScheme::Dark)` and
+  `app.set_text_scale(2.0)` play what the system does.
 - `app.save_state()` returns the saved state, and
   `TestApp::restored(root, &saved)` starts an app from it, as Android does
   after killing the process. See [Lifecycle](/docs/lifecycle#testing).

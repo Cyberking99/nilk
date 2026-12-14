@@ -101,8 +101,11 @@ fn Home() -> Widget {
 - `use_color_scheme()` returns `ColorScheme::Light` or `ColorScheme::Dark`,
   the system's mode. The component re-renders when the user switches (see
   [Dark mode](/docs/styling#dark-mode)).
+- `use_text_scale()` returns the system's text size as a multiplier (1.0
+  by default, 2.0 at 200%). Text already follows it (see
+  [Text size](/docs/styling#text-size)).
 
-Unlike other hooks, these three may be called anywhere, even conditionally.
+Unlike other hooks, these four may be called anywhere, even conditionally.
 
 ## Other hooks
 

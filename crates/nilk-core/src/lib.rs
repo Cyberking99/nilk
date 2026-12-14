@@ -35,6 +35,7 @@ pub mod stats;
 mod style;
 pub mod task;
 mod text;
+mod text_scale;
 mod user_action;
 mod vdom;
 mod widget;
@@ -91,6 +92,7 @@ pub use text::{
     FontStyle, FontWeight, TextAlign, TextDecoration, TextDecorationStyle, TextLayout,
     TextOverflow, TextRun, TextShadow, TextSpan, TextStyle, TextWidthBasis, UiNode,
 };
+pub use text_scale::use_text_scale;
 pub use user_action::UserAction;
 pub use vdom::{VirtualDom, WindowMetrics};
 pub use widget::{
