@@ -1351,6 +1351,36 @@ impl TestApp {
         );
     }
 
+    /// Double-taps `node` (a `GestureDetector`) at `(x, y)` within it.
+    pub fn double_tap(&mut self, node: NodeId, x: f32, y: f32) {
+        self.send(
+            node,
+            Event::DoubleTap(TapEvent {
+                local_position: Offset { dx: x, dy: y },
+            }),
+        );
+    }
+
+    /// Long-presses `node` (a `GestureDetector`) at `(x, y)` within it.
+    pub fn long_press(&mut self, node: NodeId, x: f32, y: f32) {
+        self.send(
+            node,
+            Event::LongPress(TapEvent {
+                local_position: Offset { dx: x, dy: y },
+            }),
+        );
+    }
+
+    /// Reports that image `node` loaded with its natural `size` and flushes.
+    pub fn load_image(&mut self, node: NodeId, size: Size) {
+        self.send(node, Event::ImageLoaded(size));
+    }
+
+    /// Reports that image `node` failed to load with `message` and flushes.
+    pub fn fail_image(&mut self, node: NodeId, message: &str) {
+        self.send(node, Event::ImageFailed(message.into()));
+    }
+
     /// Drags `node` (a `GestureDetector`) by `deltas`: start, an update per
     /// delta, end.
     pub fn drag(&mut self, node: NodeId, deltas: &[(f32, f32)]) {

@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use nilk::prelude::*;
-use nilk::{Event, NodeKind, Size};
+use nilk::{NodeKind, Size};
 use nilk_test::TestApp;
 
 // ---------------------------------------------------------------------------
@@ -169,7 +169,7 @@ fn kitchen_script(root: Widget) -> (Vec<String>, String) {
     let mut app = TestApp::new(root);
     let mut log = app.log();
     let image = app.nth(NodeKind::Image, 0);
-    app.send(image, Event::ImageLoaded(Size::new(80, 40)));
+    app.load_image(image, Size::new(80, 40));
     log.extend(app.log());
     let toggle = app.backend.parent(app.text_node("toggle")).unwrap();
     app.tap(toggle, 1.0, 1.0);
