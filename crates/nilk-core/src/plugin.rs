@@ -196,6 +196,15 @@ impl Hub {
         }
     }
 
+    /// Whether call `id` still waits for its reply: not answered yet, and
+    /// its future not dropped (by a cancelled task, say).
+    pub fn awaits(&self, id: u64) -> bool {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(&id)
+    }
+
     /// Delivers event `event` of `channel`, with its value as CBOR, to the
     /// Rust code listening to it.
     pub fn emit(&self, channel: &str, event: &str, value: Vec<u8>) {
