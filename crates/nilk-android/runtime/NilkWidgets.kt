@@ -23,7 +23,6 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
-import android.widget.ImageView
 import android.widget.ScrollView
 import java.io.File
 import java.net.HttpURLConnection
@@ -226,11 +225,7 @@ object NilkWidgets {
                 "src" -> view.setSrc(if (unset) null else s)
                 "fit" -> view.setFit(if (unset) NilkImage.SCALE_DOWN else i.toInt())
                 // Flutter's `color` with BlendMode.srcIn.
-                "tint" -> if (unset) {
-                    view.clearColorFilter()
-                } else {
-                    view.setColorFilter(i.toInt(), android.graphics.PorterDuff.Mode.SRC_IN)
-                }
+                "tint" -> view.setTint(if (unset) null else i.toInt())
             }
             is NilkScreen -> when (name) {
                 "title" -> view.title = if (unset) null else s
@@ -585,8 +580,10 @@ class NilkScroll(ctx: Context) : FrameLayout(ctx) {
 /**
  * An `Image`: loaded by [NilkImages], drawn with Flutter's `BoxFit` (one
  * image pixel is one logical pixel at natural size), clipped to its bounds.
+ * A View that draws the bitmap itself, not an `android.widget.ImageView`
+ * (#173). Rust sizes it from the size [NilkEvents.IMAGE_LOADED] reports.
  */
-class NilkImage(ctx: Context) : ImageView(ctx) {
+class NilkImage(ctx: Context) : View(ctx) {
     companion object {
         // BoxFit codes.
         const val FILL = 0
@@ -607,17 +604,18 @@ class NilkImage(ctx: Context) : ImageView(ctx) {
     /** The image's size in image pixels (it may be decoded smaller). */
     private var naturalW = 0
     private var naturalH = 0
-
-    init {
-        scaleType = ScaleType.MATRIX
-        cropToPadding = true
-    }
+    private var bitmap: Bitmap? = null
+    /** Bitmap pixels to view pixels, for [fit]. */
+    private val matrix = Matrix()
+    /** Filtered when scaled, as a `BitmapDrawable` draws. */
+    private val paint = android.graphics.Paint(
+        android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.DITHER_FLAG)
 
     fun setSrc(s: String?) {
         if (s == src) return
         src = s
         val gen = ++generation
-        setImageDrawable(null)
+        setBitmap(null)
         naturalW = 0
         naturalH = 0
         if (s == null) return
@@ -630,8 +628,7 @@ class NilkImage(ctx: Context) : ImageView(ctx) {
                 if (image != null) {
                     naturalW = image.width
                     naturalH = image.height
-                    setImageBitmap(image.bitmap)
-                    updateMatrix()
+                    setBitmap(image.bitmap)
                     if (listening) {
                         NilkEvents.send(
                             node, NilkEvents.IMAGE_LOADED,
@@ -644,9 +641,24 @@ class NilkImage(ctx: Context) : ImageView(ctx) {
         }
     }
 
+    private fun setBitmap(b: Bitmap?) {
+        bitmap = b
+        updateMatrix()
+        invalidate()
+    }
+
     fun setFit(f: Int) {
         fit = f
         updateMatrix()
+        invalidate()
+    }
+
+    /** `tint`: Flutter's `color` with `BlendMode.srcIn` (null: none). */
+    fun setTint(color: Int?) {
+        paint.colorFilter = color?.let {
+            android.graphics.PorterDuffColorFilter(it, android.graphics.PorterDuff.Mode.SRC_IN)
+        }
+        invalidate()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -655,11 +667,11 @@ class NilkImage(ctx: Context) : ImageView(ctx) {
     }
 
     private fun updateMatrix() {
-        val d = drawable ?: return
-        val dw = d.intrinsicWidth.toFloat()
-        val dh = d.intrinsicHeight.toFloat()
-        val vw = width.toFloat()
-        val vh = height.toFloat()
+        val b = bitmap ?: return
+        val dw = b.width.toFloat()
+        val dh = b.height.toFloat()
+        val vw = (width - paddingLeft - paddingRight).toFloat()
+        val vh = (height - paddingTop - paddingBottom).toFloat()
         if (dw <= 0f || dh <= 0f || vw <= 0f || vh <= 0f) return
         // Natural size on screen: one image pixel per dp.
         val density = resources.displayMetrics.density
@@ -675,11 +687,19 @@ class NilkImage(ctx: Context) : ImageView(ctx) {
             NONE -> nw to nh
             else -> min(1f, contain).let { nw * it to nh * it }
         }
-        val m = Matrix()
-        m.setScale(tw / dw, th / dh)
-        m.postTranslate((vw - tw) / 2, (vh - th) / 2)
-        imageMatrix = m
+        matrix.setScale(tw / dw, th / dh)
+        matrix.postTranslate(paddingLeft + (vw - tw) / 2, paddingTop + (vh - th) / 2)
     }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val b = bitmap ?: return
+        canvas.save()
+        canvas.clipRect(paddingLeft, paddingTop, width - paddingRight, height - paddingBottom)
+        canvas.drawBitmap(b, matrix, paint)
+        canvas.restore()
+    }
+
+    override fun getAccessibilityClassName(): CharSequence = "android.widget.ImageView"
 }
 
 /**
