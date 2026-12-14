@@ -178,6 +178,9 @@ open class NilkView(context: Context) : ViewGroup(context) {
             )
         }
         val d = resources.displayMetrics.density
+        if (Build.VERSION.SDK_INT >= 30) {
+            (context as NilkActivity).onKeyboard(wi.getInsets(WindowInsets.Type.ime()).bottom / d)
+        }
         val dp = FloatArray(4) { px[it] / d }
         if (!dp.contentEquals(insets)) {
             insets = dp

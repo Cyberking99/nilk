@@ -636,10 +636,8 @@ fn render_screen_host<R: Clone + 'static>(p: HostProps<R>) -> Widget {
         on: p.shown.clone(),
         parent: p.focus.clone(),
     }));
-    provide_context(Rc::new(Area {
-        insets,
-        parent: p.area.clone(),
-    }));
+    let area = Area::new(insets, Some(options), p.area.clone());
+    provide_context(area.clone());
     provide_context(ScreenCtx { options });
 
     let o = options.get();
@@ -673,14 +671,15 @@ fn render_screen_host<R: Clone + 'static>(p: HostProps<R>) -> Widget {
         node.set(Some(id));
         SINKS.with_borrow_mut(|s| s.insert(id, insets));
     }));
-    el.children.push(component(
+    let content = component(
         render_screen_content::<R>,
         ContentProps {
             id: p.id,
             route: p.route,
             builder: p.builder,
         },
-    ));
+    );
+    el.children.push(keyboard_padding(&area, content));
     Widget::Element(Box::new(el))
 }
 
@@ -722,6 +721,7 @@ pub struct ScreenOptions {
     header: Option<bool>,
     tab_icon: Option<String>,
     tab_selected_icon: Option<String>,
+    avoid_keyboard: Option<bool>,
 }
 
 impl ScreenOptions {
@@ -756,6 +756,20 @@ impl ScreenOptions {
         self
     }
 
+    /// Whether the screen keeps its content above the soft keyboard: on by
+    /// default, like Flutter's `Scaffold`. Its content gets a bottom
+    /// padding as tall as the part of the keyboard over it, so a `Column`
+    /// with an `Expanded` list keeps its button in view. Turn it off for a
+    /// screen that handles the keyboard itself (with
+    /// [`use_keyboard_inset`](crate::use_keyboard_inset)).
+    ///
+    /// Only the innermost screen avoids the keyboard: a tab holding a
+    /// navigator leaves it to the navigator's screens.
+    pub fn avoid_keyboard(mut self, avoid: bool) -> Self {
+        self.avoid_keyboard = Some(avoid);
+        self
+    }
+
     /// `self` with the options `other` sets replacing these.
     fn merge(&self, other: &ScreenOptions) -> ScreenOptions {
         ScreenOptions {
@@ -766,6 +780,7 @@ impl ScreenOptions {
                 .tab_selected_icon
                 .clone()
                 .or_else(|| self.tab_selected_icon.clone()),
+            avoid_keyboard: other.avoid_keyboard.or(self.avoid_keyboard),
         }
     }
 }
@@ -794,22 +809,155 @@ pub fn use_screen_options(options: ScreenOptions) {
 /// screens it is in.
 struct Area {
     insets: Signal<EdgeInsets>,
+    /// A navigator screen's options (whether it avoids the keyboard);
+    /// `None` for a tab.
+    options: Option<Signal<ScreenOptions>>,
+    /// How many screens are mounted inside this one: the innermost avoid
+    /// the keyboard.
+    inner: Signal<usize>,
     parent: Option<Rc<Area>>,
 }
 
 impl Area {
+    fn new(
+        insets: Signal<EdgeInsets>,
+        options: Option<Signal<ScreenOptions>>,
+        parent: Option<Rc<Area>>,
+    ) -> Rc<Area> {
+        let inner = use_signal(|| 0);
+        // Tell the screen around this one that it holds a screen.
+        if let Some(outer) = parent.as_ref().map(|p| p.inner) {
+            use_effect(move || {
+                outer.set(outer.peek() + 1);
+                crate::on_cleanup(move || {
+                    // Both may be unmounting.
+                    if outer.is_alive() {
+                        outer.set(outer.peek().saturating_sub(1));
+                    }
+                });
+            });
+        }
+        Rc::new(Area {
+            insets,
+            options,
+            inner,
+            parent,
+        })
+    }
+
     /// The part of the window's safe area `window` that is still unsafe
-    /// inside this screen: what its bars don't already cover.
+    /// inside this screen: what its bars (and the keyboard, when it pads
+    /// for it) don't already cover.
     fn safe(&self, window: EdgeInsets) -> EdgeInsets {
         let outer = self.parent.as_ref().map_or(window, |p| p.safe(window));
         let i = self.insets.get();
+        let keyboard = self.keyboard_pad(crate::use_keyboard_inset());
         EdgeInsets {
             left: (outer.left - i.left).max(0.0),
             top: (outer.top - i.top).max(0.0),
             right: (outer.right - i.right).max(0.0),
-            bottom: (outer.bottom - i.bottom).max(0.0),
+            bottom: (outer.bottom - i.bottom - keyboard).max(0.0),
         }
     }
+
+    fn avoids_keyboard(&self) -> bool {
+        self.inner.get() == 0
+            && self
+                .options
+                .is_none_or(|o| o.with(|o| o.avoid_keyboard != Some(false)))
+    }
+
+    /// The bottom padding this screen's content gets for a `keyboard`
+    /// that tall: the part of it that its bars and the screens around it
+    /// don't already keep clear.
+    fn keyboard_pad(&self, keyboard: f32) -> f32 {
+        if keyboard <= 0.0 || !self.avoids_keyboard() {
+            return 0.0;
+        }
+        let below =
+            self.insets.get().bottom + self.parent.as_ref().map_or(0.0, |p| p.bottom(keyboard));
+        (keyboard - below).max(0.0)
+    }
+
+    /// How far above the window's bottom edge this screen's content ends
+    /// (its bars, its keyboard padding and those of the screens around it).
+    fn bottom(&self, keyboard: f32) -> f32 {
+        self.insets.get().bottom
+            + self.keyboard_pad(keyboard)
+            + self.parent.as_ref().map_or(0.0, |p| p.bottom(keyboard))
+    }
+}
+
+/// Keeps its child above the soft keyboard: pads its bottom by the part
+/// of the keyboard that the screens around it don't already keep clear.
+/// Navigator and tab screens do this by themselves
+/// ([`ScreenOptions::avoid_keyboard`]); use it in an app without a
+/// navigator, or in a screen that turned that off. The React Native name.
+///
+/// `KeyboardAvoidingView::new().child(form)`
+pub struct KeyboardAvoidingView {
+    props: KeyboardAvoidingProps,
+    key: Option<String>,
+}
+
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct KeyboardAvoidingProps {
+    child: Widget,
+}
+
+impl Properties for KeyboardAvoidingProps {
+    fn memo_eq(&self, _: &Self) -> bool {
+        // It holds a `Widget`, which never compares equal.
+        false
+    }
+}
+
+impl KeyboardAvoidingView {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        KeyboardAvoidingView {
+            props: KeyboardAvoidingProps {
+                child: Widget::Empty,
+            },
+            key: None,
+        }
+    }
+
+    pub fn child(mut self, child: impl Into<Widget>) -> Self {
+        self.props.child = child.into();
+        self
+    }
+
+    /// Key for list diffing.
+    pub fn key(mut self, key: impl std::fmt::Display) -> Self {
+        self.key = key_string(key);
+        self
+    }
+}
+
+fn render_keyboard_avoiding(p: KeyboardAvoidingProps) -> Widget {
+    let keyboard = crate::use_keyboard_inset();
+    let below = use_context::<Rc<Area>>().map_or(0.0, |a| a.bottom(keyboard));
+    let mut el = element("KeyboardAvoidingView", None, LayoutKind::Box);
+    el.layout.padding.bottom = (keyboard - below).max(0.0);
+    el.children.push(p.child);
+    Widget::Element(Box::new(el))
+}
+
+impl From<KeyboardAvoidingView> for Widget {
+    fn from(k: KeyboardAvoidingView) -> Widget {
+        component(render_keyboard_avoiding, k.props).set_key(k.key)
+    }
+}
+
+/// Holds a screen's content, padded above the keyboard. Always there, so
+/// the keyboard opening doesn't mount the content again.
+fn keyboard_padding(area: &Area, content: Widget) -> Widget {
+    let mut el = element("KeyboardPadding", None, LayoutKind::Box);
+    el.layout.padding.bottom = area.keyboard_pad(crate::use_keyboard_inset());
+    el.children.push(content);
+    Widget::Element(Box::new(el))
 }
 
 /// The safe area for the component rendering now: inside a screen with a
@@ -1307,10 +1455,8 @@ fn render_tab_host(p: TabHostProps) -> Widget {
         on: p.shown.clone(),
         parent: p.focus.clone(),
     }));
-    provide_context(Rc::new(Area {
-        insets,
-        parent: p.area.clone(),
-    }));
+    let area = Area::new(insets, None, p.area.clone());
+    provide_context(area.clone());
     let mut el = element("Screen", Some(NodeKind::Screen), LayoutKind::Box);
     el.set_prop("tab_title", PropValue::Str(p.title));
     if let Some(icon) = p.icon {
@@ -1326,7 +1472,7 @@ fn render_tab_host(p: TabHostProps) -> Widget {
         SINKS.with_borrow_mut(|s| s.insert(id, insets));
     }));
     let _ = p.index;
-    el.children.push(p.child);
+    el.children.push(keyboard_padding(&area, p.child));
     Widget::Element(Box::new(el))
 }
 

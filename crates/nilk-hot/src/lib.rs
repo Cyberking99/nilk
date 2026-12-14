@@ -434,6 +434,12 @@ pub const BUILTINS: &[Builtin] = &[
         widgets: CHILD,
     },
     Builtin {
+        name: "KeyboardAvoidingView",
+        positional: &[],
+        lits: &[],
+        widgets: CHILD,
+    },
+    Builtin {
         name: "SingleChildScrollView",
         positional: &[],
         lits: &[],

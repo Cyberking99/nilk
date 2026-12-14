@@ -71,7 +71,10 @@ use objc2::{
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
-use objc2_foundation::{NSArray, NSMutableAttributedString, NSNumber, NSRange, NSString};
+use objc2_foundation::{
+    NSArray, NSMutableAttributedString, NSNotification, NSNotificationCenter, NSNumber, NSRange,
+    NSString,
+};
 use objc2_quartz_core::{
     CACornerMask, CAGradientLayer, CALayer, CAShapeLayer, CATransform3D, kCAGradientLayerConic,
     kCAGradientLayerRadial,
@@ -87,11 +90,11 @@ use objc2_ui_kit::{
     UIView, UIViewAutoresizing, UIViewController, UIWindow, UIWindowScene,
 };
 use objc2_ui_kit::{
-    UIFontMetrics, UIGestureRecognizer, UIImageView, UIKeyboardType, UILongPressGestureRecognizer,
-    UIPanGestureRecognizer, UIReturnKeyType, UIScrollView,
-    UIScrollViewContentInsetAdjustmentBehavior, UITapGestureRecognizer,
-    UITextAutocapitalizationType, UITextBorderStyle, UITextField, UITextInputTraits,
-    UITraitCollection, UITraitEnvironment, UIUserInterfaceStyle,
+    UIFontMetrics, UIGestureRecognizer, UIImageView, UIKeyboardFrameEndUserInfoKey, UIKeyboardType,
+    UIKeyboardWillChangeFrameNotification, UILongPressGestureRecognizer, UIPanGestureRecognizer,
+    UIReturnKeyType, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior,
+    UITapGestureRecognizer, UITextAutocapitalizationType, UITextBorderStyle, UITextField,
+    UITextInputTraits, UITraitCollection, UITraitEnvironment, UIUserInterfaceStyle,
 };
 
 /// Generates the C entry points for an app whose root component is `$app`
@@ -190,7 +193,8 @@ define_class!(
     // SAFETY:
     // - UIViewController can be subclassed; we only override
     //   `viewDidLayoutSubviews`, `didReceiveMemoryWarning` and
-    //   `traitCollectionDidChange:`, calling `super` first.
+    //   `traitCollectionDidChange:`, calling `super` first, and add
+    //   `nilkKeyboardWillChangeFrame:`.
     // - `NilkViewController` does not implement `Drop`.
     // - The class is main-thread-only, like UIViewController.
     #[unsafe(super(UIViewController))]
@@ -239,6 +243,18 @@ define_class!(
                 set_text_scale(text_scale_of(&traits));
             });
         }
+
+        // SAFETY: called by NSNotificationCenter with the notification
+        // (`UIKeyboardWillChangeFrameNotification`, registered in `new`);
+        // returns void, matching this signature.
+        #[unsafe(method(nilkKeyboardWillChangeFrame:))]
+        fn keyboard_will_change_frame(&self, note: &NSNotification) {
+            nilk_core::ffi_guard("keyboardWillChangeFrame", (), || {
+                if let Some(view) = self.view() {
+                    set_keyboard(keyboard_inset(&view, note));
+                }
+            });
+        }
     }
 );
 
@@ -247,8 +263,58 @@ impl NilkViewController {
         let this = Self::alloc(mtm).set_ivars(());
         // SAFETY: `init` is a valid initialiser of UIViewController (it
         // calls `initWithNibName:bundle:` with nil, nil).
-        unsafe { msg_send![super(this), init] }
+        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        // SAFETY: the selector is the method above, which takes the
+        // notification; the center stops sending when `this` is freed.
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                &this,
+                sel!(nilkKeyboardWillChangeFrame:),
+                Some(UIKeyboardWillChangeFrameNotification),
+                None,
+            );
+        }
+        this
     }
+}
+
+/// How much of `view` the keyboard will cover, from its bottom edge, after
+/// the change `note` announces: 0 when it hides.
+fn keyboard_inset(view: &UIView, note: &NSNotification) -> f32 {
+    let Some(info) = note.userInfo() else {
+        return 0.0;
+    };
+    // SAFETY: the key is UIKit's constant; its value is an NSValue holding
+    // the keyboard's end frame in screen coordinates (a CGRect).
+    let frame: CGRect = unsafe {
+        let Some(value) = info.objectForKey(UIKeyboardFrameEndUserInfoKey) else {
+            return 0.0;
+        };
+        msg_send![&*value, CGRectValue]
+    };
+    // The window fills the screen: window coordinates are the screen's.
+    let frame = view.convertRect_fromView(frame, None);
+    let height = view.bounds().size.height;
+    (height - frame.origin.y).clamp(0.0, height) as f32
+}
+
+/// Reports the keyboard's inset now, or right after the current call into
+/// Rust if one is running.
+fn set_keyboard(inset: f32) {
+    let busy = STATE.with(|cell| cell.try_borrow_mut().is_err());
+    if busy {
+        DispatchQueue::main().exec_async(move || {
+            nilk_core::ffi_guard("set_keyboard", (), || set_keyboard(inset));
+        });
+        return;
+    }
+    if STATE.with_borrow(Option::is_none) {
+        return;
+    }
+    with_state("keyboardWillChangeFrame", |dom, b| {
+        dom.set_keyboard_inset(b, inset);
+        dom.flush(b);
+    });
 }
 
 /// The size, scale and safe area of `view`.

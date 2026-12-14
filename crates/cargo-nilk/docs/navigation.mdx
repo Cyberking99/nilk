@@ -518,6 +518,34 @@ screen. Inside such a screen, `SafeArea` and `use_safe_area()` count only
 the edges those bars leave uncovered, so content isn't pushed down twice.
 In a screen without a header, the status bar is still unsafe at the top.
 
+## The keyboard
+
+Screens keep their content above the soft keyboard, like Flutter's
+`Scaffold`. When the keyboard opens, the screen's content gets a bottom
+padding as tall as the part of the keyboard over it. A `Column` with an
+`Expanded` list keeps its button in view, and a `ScrollView` gets shorter
+so you can scroll to every field. A tab bar under the keyboard isn't
+counted twice, and only the innermost screen pads: a tab holding a
+navigator leaves it to the navigator's screens.
+
+A screen that handles the keyboard itself turns this off, and reads
+`use_keyboard_inset()` to place things:
+
+```rust
+use_screen_options(ScreenOptions::new().avoid_keyboard(false));
+let keyboard = use_keyboard_inset();
+```
+
+In an app without a navigator, wrap the content in `KeyboardAvoidingView`
+(the React Native name):
+
+```rust
+ui! { KeyboardAvoidingView(child: Form()) }
+```
+
+On Android 10 and older the window itself shrinks above the keyboard, so
+`use_keyboard_inset()` stays 0 there.
+
 ## Flutter style
 
 If you come from Flutter, `Navigator(home: ..)` makes a navigator of

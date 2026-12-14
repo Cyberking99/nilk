@@ -247,8 +247,8 @@ fn pushing_hides_the_screen_below() {
     let log = app.diff_log();
     // Home is untouched (not rendered again); the new screen is built next
     // to it, filling the window, then the navigator shows it on top.
-    assert_eq!(log[..2], ["request_flush", "create #8 Screen"]);
-    assert_eq!(log.last().unwrap(), "stack #2 [#3, #8] Push");
+    assert_eq!(log[..2], ["request_flush", "create #9 Screen"]);
+    assert_eq!(log.last().unwrap(), "stack #2 [#3, #9] Push");
     assert!(
         log.iter()
             .all(|l| !l.contains("#3 ") && !l.contains("Home")),

@@ -1105,6 +1105,7 @@ mod builtins {
     hot_builder!(Transform { transform: ViewTransform, scale: f32, rotate: f32, z_index: i32 } widgets: child single);
     hot_builder!(SafeArea { left: bool, top: bool, right: bool, bottom: bool } widgets: child single);
     hot_builder!(SingleChildScrollView {} widgets: child single);
+    hot_builder!(KeyboardAvoidingView {} widgets: child single);
     hot_builder!(GestureDetector {} widgets: child single);
     hot_builder!(TextField {
         value: String,
@@ -1207,6 +1208,7 @@ mod builtins {
             "ClipRRect" => none(slot(ClipRRect::new())),
             "SafeArea" => none(slot(SafeArea::new())),
             "SingleChildScrollView" => none(slot(SingleChildScrollView::new())),
+            "KeyboardAvoidingView" => none(slot(KeyboardAvoidingView::new())),
             "GestureDetector" => none(slot(GestureDetector::new())),
             "TextField" => none(slot(TextField::new())),
             "TextInput" => none(slot(TextInput::new())),
