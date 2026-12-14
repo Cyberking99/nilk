@@ -63,11 +63,12 @@
 //!
 //! A text style is a `u16` mask of the fields present (bit 0 color, 1 size,
 //! 2 weight, 3 italic, 4 letter spacing, 5 height, 6 decoration, 7 family,
-//! 8 word spacing, 9 decoration color, 10 decoration style, 11 shadow)
-//! and then those fields: `u32` ARGB, `f32`, `u16`, `bool`, `f32`, `f32`,
-//! `u8` (0 none, 1 underline, 2 line-through, 3 both), `str`, `f32`,
-//! `u32` ARGB, `u8` (0 solid, 1 double, 2 dotted, 3 dashed, 4 wavy), and
-//! `u32` ARGB with `f32` dx, dy and blur radius.
+//! 8 word spacing, 9 decoration color, 10 decoration style, 11 shadow,
+//! 12 max font scale) and then those fields: `u32` ARGB, `f32`, `u16`,
+//! `bool`, `f32`, `f32`, `u8` (0 none, 1 underline, 2 line-through, 3
+//! both), `str`, `f32`, `u32` ARGB, `u8` (0 solid, 1 double, 2 dotted, 3
+//! dashed, 4 wavy), `u32` ARGB with `f32` dx, dy and blur radius, and
+//! `f32`.
 //!
 //! A text layout is its paragraph style, a `u32` run count, each run's
 //! `str` text and style, then `u8` align (0 left, 1 right, 2 center,
@@ -332,6 +333,7 @@ impl CommandBuffer {
             s.decoration_color.is_some(),
             s.decoration_style.is_some(),
             s.shadow.is_some(),
+            s.max_font_scale.is_some(),
         ]
         .iter()
         .enumerate()
@@ -386,6 +388,9 @@ impl CommandBuffer {
             self.f32(sh.offset.dx);
             self.f32(sh.offset.dy);
             self.f32(sh.blur_radius);
+        }
+        if let Some(m) = s.max_font_scale {
+            self.f32(m);
         }
     }
 
@@ -1087,6 +1092,7 @@ impl<'a> Reader<'a> {
                 },
                 blur_radius: self.f32(),
             }),
+            max_font_scale: has(12).then(|| self.f32()),
         }
     }
 
@@ -1410,6 +1416,7 @@ mod tests {
             decoration_style: Some(TextDecorationStyle::Wavy),
             shadow: Some(TextShadow::new().offset(Offset::new(1, 2)).blur_radius(4)),
             font_family: Some("serif".into()),
+            max_font_scale: Some(1.25),
         };
         let mut layout = TextLayout {
             runs: vec![

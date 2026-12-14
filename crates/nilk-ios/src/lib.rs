@@ -492,9 +492,16 @@ thread_local! {
     static TEXT_SCALE: Cell<f64> = const { Cell::new(1.0) };
 }
 
-/// `size` (a `TextStyle` font size) at the Dynamic Type text size.
+/// `size` (a font size) at the Dynamic Type text size.
 fn scaled(size: f64) -> f64 {
     size * TEXT_SCALE.get()
+}
+
+/// `style`'s font size at the Dynamic Type text size, capped by its
+/// `max_font_scale`.
+fn styled_size(style: &TextStyle) -> f64 {
+    let size = style.font_size.map_or(FONT_SIZE, f64::from);
+    size * f64::from(style.font_scale(TEXT_SCALE.get() as f32))
 }
 
 fn init_logging() {
@@ -1269,7 +1276,7 @@ fn ui_color(c: Color) -> Retained<UIColor> {
 /// The font for `style`: the system font (or `font_family`) at its size,
 /// weight and slant.
 fn ui_font(style: &TextStyle) -> Retained<UIFont> {
-    let size = scaled(style.font_size.map_or(FONT_SIZE, f64::from));
+    let size = styled_size(style);
     let weight = style.font_weight.unwrap_or(FontWeight::NORMAL).0;
     let bold = weight >= 600;
     let mut traits = UIFontDescriptorSymbolicTraits::empty();
@@ -1397,7 +1404,7 @@ fn attributed(layout: &TextLayout) -> Retained<NSMutableAttributedString> {
         out.appendAttributedString(&piece);
     }
     if let Some(height) = layout.style.height {
-        let line = f64::from(height) * scaled(layout.style.font_size.map_or(FONT_SIZE, f64::from));
+        let line = f64::from(height) * styled_size(&layout.style);
         let paragraph = NSMutableParagraphStyle::new();
         paragraph.setMinimumLineHeight(line);
         paragraph.setMaximumLineHeight(line);

@@ -190,6 +190,11 @@ pub struct TextStyle {
     pub decoration_style: Option<TextDecorationStyle>,
     /// One shadow: Android's text views draw no more.
     pub shadow: Option<TextShadow>,
+    /// The most the system text size may enlarge this text, as a multiple
+    /// of `font_size`: with `Some(1.5)`, a 16 px text grows to at most
+    /// 24 px. `Some(1.0)` keeps it at its size. See
+    /// [`use_text_scale`](crate::use_text_scale).
+    pub max_font_scale: Option<f32>,
 }
 
 impl TextStyle {
@@ -252,6 +257,24 @@ impl TextStyle {
         self
     }
 
+    /// Caps how much the system text size enlarges this text: `1.5`
+    /// lets it grow to one and a half times its size, `1.0` not at all.
+    /// For texts with no room to grow, like a badge or a tab label.
+    /// Values that aren't positive numbers are ignored.
+    pub fn max_font_scale(mut self, max: f32) -> Self {
+        self.max_font_scale = Some(max);
+        self
+    }
+
+    /// The scale this text is drawn at when the system text size is
+    /// `system`: `system`, capped by [`max_font_scale`](Self::max_font_scale).
+    pub fn font_scale(&self, system: f32) -> f32 {
+        match self.max_font_scale {
+            Some(max) if max.is_finite() && max > 0.0 => system.min(max),
+            _ => system,
+        }
+    }
+
     pub fn shadow(mut self, shadow: TextShadow) -> Self {
         self.shadow = Some(shadow);
         self
@@ -275,6 +298,7 @@ impl TextStyle {
             decoration_color: other.decoration_color.or(self.decoration_color),
             decoration_style: other.decoration_style.or(self.decoration_style),
             shadow: other.shadow.or(self.shadow),
+            max_font_scale: other.max_font_scale.or(self.max_font_scale),
         }
     }
 
@@ -355,6 +379,9 @@ impl fmt::Display for TextStyle {
         }
         if let Some(s) = self.word_spacing {
             parts.push(format!("word_spacing={s}"));
+        }
+        if let Some(m) = self.max_font_scale {
+            parts.push(format!("max_font_scale={m}"));
         }
         if let Some(s) = self.shadow {
             parts.push(s.to_string());

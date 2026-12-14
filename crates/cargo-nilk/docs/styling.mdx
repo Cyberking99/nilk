@@ -171,7 +171,7 @@ The properties a `Style` has:
 | Borders | `border_width`, `border_color`, `border_radius`, and per side or corner: `border_top_width` (`_right`, `_bottom`, `_left`), `border_top_color`, `border_top_left_radius` (`_top_right`, `_bottom_right`, `_bottom_left`) |
 | Shadow | `shadow_color`, `shadow_offset` (an `Offset`), `shadow_opacity` (drawn while above 0, as on iOS), `shadow_radius`, `elevation` (a Material-style shadow, on every platform) |
 | Transform | `transform` (a `ViewTransform`: `ViewTransform::new().rotate(45).scale(1.2)`), `z_index` |
-| Text | `color`, `font_size`, `font_weight`, `font_style`, `font_family`, `letter_spacing`, `line_height` (in logical pixels), `text_align`, `text_decoration_line`, `text_decoration_color`, `text_decoration_style`, `text_transform` (`TextTransform::Uppercase`, `Lowercase`, `Capitalize`), `text_shadow_color`, `text_shadow_offset`, `text_shadow_radius` |
+| Text | `color`, `font_size`, `font_weight`, `font_style`, `font_family`, `letter_spacing`, `line_height` (in logical pixels), `text_align`, `text_decoration_line`, `text_decoration_color`, `text_decoration_style`, `text_transform` (`TextTransform::Uppercase`, `Lowercase`, `Capitalize`), `text_shadow_color`, `text_shadow_offset`, `text_shadow_radius`, `max_font_size_multiplier` (caps how much the system text size enlarges it) |
 
 `JustifyContent` and `AlignItems` are other names for
 `MainAxisAlignment` and `CrossAxisAlignment`, so they take the same values.
@@ -252,8 +252,18 @@ fn Price(name: String, price: String) -> Widget {
 On Android 14 and later, large text grows less than the setting says
 (nonlinear font scaling), so treat it as a hint rather than an exact
 ratio. Changing it on Android restarts the activity: your saved signals
-survive it (see [Lifecycle](/docs/lifecycle#saved-state)). There is no
-per-text limit yet.
+survive it (see [Lifecycle](/docs/lifecycle#saved-state)).
+
+Some texts have no room to grow, like a badge or a label in a fixed-height
+chip. `max_font_scale` caps how much the setting enlarges them:
+
+```rust
+Text("3", style: TextStyle::new().font_size(12).max_font_scale(1.3))
+```
+
+At 200% that text grows to 1.3 times its size, about 16 px, not 24 px.
+`max_font_scale(1.0)` keeps a text at its size. Cap only where you must:
+people who set large text need it.
 
 Test at large sizes with `TestApp::with_text_scale(App::new(), 2.0)`, or
 change it while a test runs with `app.set_text_scale(2.0)`.

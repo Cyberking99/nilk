@@ -322,6 +322,7 @@ fn registry() -> &'static Registry {
                 word_spacing(v: f32);
                 shadow(s: TextShadow);
                 font_family(f: String);
+                max_font_scale(m: f32);
             }
             Border {
                 top(s: BorderSide);
@@ -439,6 +440,7 @@ fn registry() -> &'static Registry {
                 text_shadow_color(v: Color);
                 text_shadow_offset(v: Offset);
                 text_shadow_radius(v: f32);
+                max_font_size_multiplier(v: f32);
             }
             TextShadow {
                 color(c: Color);

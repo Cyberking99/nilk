@@ -36,7 +36,7 @@ object NilkCommands {
     private const val REQUEST_FLUSH = 17
 
     /** Ints per text style, as `NilkView.applyText` takes them. */
-    private const val STYLE_INTS = 15
+    private const val STYLE_INTS = 16
 
     /** `EventKind` order (the wire's codes) to [NilkEvents] codes; -1: none. */
     private val EVENTS = intArrayOf(
@@ -328,8 +328,8 @@ object NilkCommands {
         val ints = IntArray(STYLE_INTS)
         // applyText's mask: the wire's bits without bit 7 (the family, kept
         // apart), so bit k says field k + 1 is set (the shadow, bit 10,
-        // sets fields 11-14).
-        ints[0] = (mask and 0x7F) or ((mask shr 1) and 0x780)
+        // sets fields 11-14; the max font scale, bit 11, field 15).
+        ints[0] = (mask and 0x7F) or ((mask shr 1) and 0xF80)
         if (mask and 1 != 0) ints[1] = buf.int
         if (mask and 2 != 0) ints[2] = buf.int // f32 bits
         if (mask and 4 != 0) ints[3] = buf.short.toInt() and 0xFFFF
@@ -345,6 +345,7 @@ object NilkCommands {
             ints[11] = buf.int
             for (k in 12..14) ints[k] = buf.int // f32 bits: dx, dy, blur
         }
+        if (mask and 4096 != 0) ints[15] = buf.int // f32 bits
         return Style(ints, family)
     }
 
@@ -356,6 +357,7 @@ object NilkCommands {
             if (mask and (1 shl k) != 0) out[k + 1] = run.ints[k + 1]
         }
         if (mask and (1 shl 10) != 0) run.ints.copyInto(out, 11, 11, 15)
+        if (mask and (1 shl 11) != 0) out[15] = run.ints[15]
         out[0] = base.ints[0] or mask
         return Style(out, run.family ?: base.family)
     }
