@@ -260,6 +260,15 @@ class NilkActivity : Activity() {
         rt { nativeResize(widthDp, heightDp, density, l, t, r, b, generation) }
     }
 
+    private var keyboardDp = 0f
+
+    /** Called by the root [NilkView] when the soft keyboard's inset changes. */
+    fun onKeyboard(insetDp: Float) {
+        if (insetDp == keyboardDp) return
+        keyboardDp = insetDp
+        rt { nativeKeyboard(insetDp) }
+    }
+
     /** Whether the theme is dark: [onConfigurationChanged] compares. */
     private var night = false
 
@@ -287,6 +296,10 @@ class NilkActivity : Activity() {
             w.isStatusBarContrastEnforced = false
         }
         if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false)
+        // Android 11+: the window keeps its size and the root view gets
+        // the keyboard's inset (Rust lays screens out above it). Before,
+        // the window shrinks above the keyboard.
+        w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         setSystemBarIcons()
     }
 
@@ -455,6 +468,7 @@ class NilkActivity : Activity() {
     private external fun nativeOpenUrl(url: String)
     private external fun nativeColorScheme(dark: Boolean)
     private external fun nativeTextScale(scale: Float)
+    private external fun nativeKeyboard(inset: Float)
     private external fun nativeStop()
     private external fun nativeAppState(state: Int)
     private external fun nativeMemoryWarning()

@@ -20,6 +20,7 @@ mod hooks;
 #[doc(hidden)]
 pub mod hot;
 mod interactive;
+mod keyboard;
 mod layout;
 mod layout_widgets;
 mod lifecycle;
@@ -55,6 +56,7 @@ pub use interactive::{
     BoxFit, GestureDetector, Image, InputDecoration, ResizeMode, TextField, TextInputAction,
     TextInputType,
 };
+pub use keyboard::use_keyboard_inset;
 pub use layout::{
     Alignment, Axis, BoxConstraints, CrossAxisAlignment, EdgeInsets, FlexFit, IntoDp,
     MainAxisAlignment, MainAxisSize, Orientation, Rect, Size, StackFit, WrapAlignment,
@@ -68,9 +70,9 @@ pub use layout_widgets::{
 pub use lifecycle::{AppState, use_app_state, use_memory_warning, use_saved_signal};
 pub use link::{Link, decode_segment, encode_segment, link_path};
 pub use navigation::{
-    NamedRoute, Navigation, NavigationContainer, Navigator, NavigatorHandle, PageRoute,
-    ScreenOptions, StackNavigator, StackScreen, Tab, TabNavigator, TabScreen, Tabs, TabsHandle,
-    use_back_handler, use_deep_link, use_navigation, use_navigator, use_route_params,
+    KeyboardAvoidingView, NamedRoute, Navigation, NavigationContainer, Navigator, NavigatorHandle,
+    PageRoute, ScreenOptions, StackNavigator, StackScreen, Tab, TabNavigator, TabScreen, Tabs,
+    TabsHandle, use_back_handler, use_deep_link, use_navigation, use_navigator, use_route_params,
     use_screen_options, use_tabs,
 };
 pub use reactive::{Memo, ScopeId, Signal, create_effect, on_cleanup, untrack};

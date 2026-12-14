@@ -14,6 +14,7 @@
 //! | `NilkActivity.nativeOpenUrl(url)`            | [`open_url`]    |
 //! | `NilkActivity.nativeColorScheme(dark)`       | [`color_scheme`] |
 //! | `NilkActivity.nativeTextScale(scale)`        | [`text_scale`]  |
+//! | `NilkActivity.nativeKeyboard(inset)`         | [`keyboard`]    |
 //! | `NilkActivity.nativeStop()`                  | [`stop`]        |
 //! | `NilkActivity.nativeMeasured(...)`           | [`measured`]    |
 //! | `NilkEvents.nativeEvents(buffer, len, count, seq)` | [`on_events`] |
@@ -215,6 +216,17 @@ macro_rules! export_app {
             scale: $crate::jni::sys::jfloat,
         ) {
             $crate::text_scale(env, scale);
+        }
+
+        // SAFETY: (no_mangle) unique JNI symbol; matches
+        // `nativeKeyboard(inset: Float)`.
+        #[unsafe(no_mangle)]
+        pub extern "system" fn Java_dev_nilk_NilkActivity_nativeKeyboard<'local>(
+            env: $crate::jni::JNIEnv<'local>,
+            _this: $crate::jni::objects::JObject<'local>,
+            inset: $crate::jni::sys::jfloat,
+        ) {
+            $crate::keyboard(env, inset);
         }
 
         // SAFETY: (no_mangle) unique JNI symbol; matches `nativeStop()`.
@@ -818,6 +830,22 @@ pub fn text_scale(mut env: JNIEnv<'_>, scale: jfloat) {
         }
         with_state(&mut env, "nativeTextScale", |dom, b| {
             dom.set_text_scale(b, scale);
+            dom.flush(b);
+        });
+    });
+}
+
+/// Implementation of `NilkActivity.nativeKeyboard(inset)`: how much of the
+/// window the soft keyboard covers, in dp from its bottom edge (0: hidden).
+#[doc(hidden)]
+pub fn keyboard(mut env: JNIEnv<'_>, inset: jfloat) {
+    nilk_core::ffi_guard("nativeKeyboard", (), || {
+        debug_assert_runtime_thread(&mut env);
+        if STATE.with_borrow(Option::is_none) {
+            return;
+        }
+        with_state(&mut env, "nativeKeyboard", |dom, b| {
+            dom.set_keyboard_inset(b, inset);
             dom.flush(b);
         });
     });

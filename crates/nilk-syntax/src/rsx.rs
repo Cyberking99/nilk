@@ -47,6 +47,7 @@ pub const SINGLE_CHILD: &[&str] = &[
     "Expanded",
     "Flexible",
     "GestureDetector",
+    "KeyboardAvoidingView",
     "Link",
     "Opacity",
     "Padding",

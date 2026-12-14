@@ -1124,6 +1124,19 @@ impl TestApp {
         self.flush();
     }
 
+    /// Opens the soft keyboard, `height` logical pixels tall from the
+    /// window's bottom edge ([`use_keyboard_inset`](nilk_core::use_keyboard_inset)),
+    /// and flushes: screens lay their content out above it.
+    pub fn show_keyboard(&mut self, height: f32) {
+        self.run(|dom, b| dom.set_keyboard_inset(b, height));
+        self.flush();
+    }
+
+    /// Closes the soft keyboard, and flushes.
+    pub fn hide_keyboard(&mut self) {
+        self.show_keyboard(0.0);
+    }
+
     /// Reports a memory warning, and flushes.
     pub fn memory_warning(&mut self) {
         self.run(|dom, b| dom.memory_warning(b));

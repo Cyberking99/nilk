@@ -562,6 +562,12 @@ impl<T: 'static> Signal<T> {
         }
     }
 
+    /// Whether it still exists: the component that created it hasn't
+    /// unmounted.
+    pub(crate) fn is_alive(&self) -> bool {
+        rt(|rt| rt.values.borrow().get(self.key.0).is_some())
+    }
+
     /// Calls `f` with the value, subscribing the current observer.
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         track(self.key);

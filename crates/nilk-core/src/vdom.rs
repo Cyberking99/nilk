@@ -215,6 +215,7 @@ impl VirtualDom {
         crate::lifecycle::set_app_state_signal(Some(Signal::new(crate::AppState::Active)));
         crate::color_scheme::set_signal(Some(Signal::new(crate::ColorScheme::Light)));
         crate::text_scale::set_signal(Some(Signal::new(1.0)));
+        crate::keyboard::set_signal(Some(Signal::new(0.0)));
         let mut scopes = Arena::default();
         let root_scope = ScopeId(scopes.insert_with(|key| Scope {
             parent: None,
@@ -466,6 +467,17 @@ impl VirtualDom {
             }
         }
         self.remeasure(b);
+    }
+
+    /// Reports how much of the window the soft keyboard covers, in logical
+    /// pixels from its bottom edge (0: hidden): see
+    /// [`use_keyboard_inset`](crate::use_keyboard_inset). Screens lay their
+    /// content out above it. Can be called before
+    /// [`rebuild`](Self::rebuild); after it, requests a flush.
+    pub fn set_keyboard_inset(&mut self, b: &mut dyn Backend, inset: f32) {
+        if crate::keyboard::set(inset) && self.root_node.is_some() {
+            self.schedule(b);
+        }
     }
 
     /// Runs the app's [`use_memory_warning`](crate::use_memory_warning)
@@ -1842,6 +1854,7 @@ impl Drop for VirtualDom {
         hooks::set_window_signal(None);
         crate::color_scheme::set_signal(None);
         crate::text_scale::set_signal(None);
+        crate::keyboard::set_signal(None);
         crate::task::reset();
         crate::lifecycle::reset();
         reactive::reset();

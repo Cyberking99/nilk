@@ -47,6 +47,31 @@ fn a_new_note_is_added_and_shown() {
 }
 
 #[test]
+fn a_new_note_takes_its_title() {
+    let mut app = TestApp::new(App::new());
+    app.press_button("New note");
+    let field = app.field(0);
+    app.type_text(field, "Milk");
+    app.press_button("Add");
+    assert!(app.tree().contains("Milk"), "{}", app.tree());
+}
+
+#[test]
+fn the_add_button_stays_above_the_keyboard() {
+    let mut app = TestApp::new(App::new());
+    app.press_button("New note");
+    let add = app.button("Add");
+    let window = app.frame(app.nth(NodeKind::Screen, 0));
+    app.show_keyboard(300.0);
+    let f = app.frame(add);
+    assert!(
+        f.y + f.height <= window.height - 300.0,
+        "{f:?}\n{}",
+        app.tree()
+    );
+}
+
+#[test]
 fn links_to_the_settings_tab_select_it() {
     let mut app = TestApp::new(App::new());
     tap_link(&mut app, "Open settings");

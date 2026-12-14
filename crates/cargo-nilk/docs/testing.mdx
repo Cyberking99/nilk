@@ -84,6 +84,8 @@ making the next in the same test.
 - `app.set_app_state(AppState::Background)`, `app.memory_warning()`,
   `app.resize(size)`, `app.set_color_scheme(ColorScheme::Dark)` and
   `app.set_text_scale(2.0)` play what the system does.
+  `app.show_keyboard(300.0)` opens the soft keyboard, 300 pixels tall, and
+  `app.hide_keyboard()` closes it.
 - `app.save_state()` returns the saved state, and
   `TestApp::restored(root, &saved)` starts an app from it, as Android does
   after killing the process. See [Lifecycle](/docs/lifecycle#testing).

@@ -74,6 +74,7 @@ take the remaining space goes in `Expanded`:
 | `AspectRatio` | `aspect_ratio`, `child` | Sizes the child to a width-to-height ratio. |
 | `Container` | `child`, `padding`, `margin`, `color`, `decoration`, `width`, `height`, `alignment`, `constraints` | Padding, margin, size, constraints, alignment and decoration in one widget, as in Flutter. |
 | `SafeArea` | `child`, `left`, `top`, `right`, `bottom`, `minimum` | Insets the child out of the status bar, notch and gesture areas. Each side can be switched off; `minimum` is an `EdgeInsets` it always keeps. |
+| `KeyboardAvoidingView` | `child` | Keeps the child above the soft keyboard, in an app without a navigator. Screens do it by themselves: see [The keyboard](/docs/navigation#the-keyboard). |
 
 `Container(constraints: BoxConstraints::new(..))` sets minimum and maximum
 sizes. `BoxConstraints::tight(size)` allows exactly one size, and

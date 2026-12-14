@@ -104,8 +104,12 @@ fn Home() -> Widget {
 - `use_text_scale()` returns the system's text size as a multiplier (1.0
   by default, 2.0 at 200%). Text already follows it (see
   [Text size](/docs/styling#text-size)).
+- `use_keyboard_inset()` returns how much of the window the soft keyboard
+  covers, from its bottom edge: 0 while it's hidden. Screens already keep
+  their content above it (see
+  [The keyboard](/docs/navigation#the-keyboard)).
 
-Unlike other hooks, these four may be called anywhere, even conditionally.
+Unlike other hooks, these five may be called anywhere, even conditionally.
 
 ## Other hooks
 
