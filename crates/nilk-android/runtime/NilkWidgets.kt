@@ -240,6 +240,7 @@ object NilkWidgets {
                 "tab_selected_icon" -> view.tabSelectedIcon = if (unset) null else s
                 "header" -> view.header = !unset && b
                 "modal" -> view.modal = !unset && b
+                "presented" -> view.presented = !unset && b
             }
             is NilkTabs -> if (name == "selected") view.selected = if (unset) 0 else i.toInt()
             is NilkScroll -> if (name == "axis") view.setVertical(unset || i != 0L)

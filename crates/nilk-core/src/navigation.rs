@@ -528,11 +528,14 @@ fn render_navigator<R: Clone + 'static>(p: NavProps<R>) -> Widget {
     }
 
     let top = entries.len() - 1;
+    // The first screen never presents (as on iOS).
+    let mut presented = false;
     let screens: Vec<Widget> = entries
         .into_iter()
         .enumerate()
         .map(|(i, e)| {
             e.shown.set(i == top);
+            presented |= i > 0 && e.modal;
             component(
                 render_screen_host::<R>,
                 HostProps {
@@ -542,6 +545,7 @@ fn render_navigator<R: Clone + 'static>(p: NavProps<R>) -> Widget {
                     shown: e.shown,
                     node: e.node,
                     modal: e.modal,
+                    presented,
                     header: p.header,
                     focus: focus.clone(),
                     area: area.clone(),
@@ -588,6 +592,8 @@ pub struct HostProps<R: 'static> {
     shown: Rc<Cell<bool>>,
     node: NodeCell,
     modal: bool,
+    /// A modal, or above one: shown over the whole window.
+    presented: bool,
     header: bool,
     focus: Option<Rc<Focus>>,
     area: Option<Rc<Area>>,
@@ -602,6 +608,7 @@ impl<R: Clone> Clone for HostProps<R> {
             shown: self.shown.clone(),
             node: self.node.clone(),
             modal: self.modal,
+            presented: self.presented,
             header: self.header,
             focus: self.focus.clone(),
             area: self.area.clone(),
@@ -615,6 +622,7 @@ impl<R: Clone + 'static> Properties for HostProps<R> {
         // flag changes in place); a new builder does.
         self.id == other.id
             && self.header == other.header
+            && self.presented == other.presented
             && Rc::ptr_eq(&self.builder, &other.builder)
     }
 }
@@ -644,6 +652,21 @@ fn render_screen_host<R: Clone + 'static>(p: HostProps<R>) -> Widget {
     }
     if p.modal {
         el.set_prop("modal", PropValue::Bool(true));
+    }
+    if p.presented {
+        // Over the whole window, not inside the navigator, which may sit
+        // above a tab bar: from the navigator's top left, where the
+        // platform puts it (the window's, on Android).
+        el.set_prop("presented", PropValue::Bool(true));
+        let window = hooks::use_window().size;
+        el.layout.width = Some(window.width);
+        el.layout.height = Some(window.height);
+        el.layout.position = Some(crate::layout::Insets {
+            left: Some(0.0),
+            top: Some(0.0),
+            right: None,
+            bottom: None,
+        });
     }
     let node = p.node.clone();
     el.attach = Some(Rc::new(move |id| {

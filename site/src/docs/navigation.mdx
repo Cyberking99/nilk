@@ -116,7 +116,9 @@ dropped, with an error in the log.
 
 `present(route)` opens a screen as a modal, for a task the user finishes
 or cancels, like writing a new note. It comes up from the bottom, and its
-header has a close button instead of back. Close it like any screen:
+header has a close button instead of back. It covers the whole window,
+the tab bar too if its navigator is in a tab, and so does any screen
+pushed on it. Close it like any screen:
 `pop()`, `pop_with(value)` or back. `present_for_result::<T>(route)` gives
 a result, like `push_for_result`. In the list above, with a `Route::New`:
 
@@ -605,8 +607,3 @@ stack, else pushed), `push`, `push_for_result`, `present`, `replace`,
 `current`. `use_route_params::<P>()` is `None` if the screen got no params,
 or params of another type. `NavigationContainer` is optional: it only shows
 its child. For tabs, `TabNavigator` holds `TabScreen`s the same way.
-
-## Not supported yet
-
-- A modal presented from a navigator inside a tab stays inside that tab,
-  and the tab bar stays visible (#24).

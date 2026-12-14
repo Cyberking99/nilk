@@ -1684,6 +1684,8 @@ impl Backend for IosBackend<'_> {
                     }
                     "header" => controller.set_header(on),
                     "modal" => controller.set_modal(on),
+                    // Its modal's controller already covers the window.
+                    "presented" => {}
                     _ => log::warn!("unsupported prop {name} on screen {node}"),
                 }
                 return;
