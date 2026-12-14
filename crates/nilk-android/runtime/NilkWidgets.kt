@@ -20,7 +20,6 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -195,7 +194,7 @@ object NilkWidgets {
     @JvmStatic
     fun create(ctx: Context, kind: Int): View = when (kind) {
         TEXT -> NilkView.newText(ctx)
-        BUTTON -> Button(ctx)
+        BUTTON -> NilkButton(ctx)
         IMAGE -> NilkImage(ctx)
         TEXT_FIELD -> NilkField(ctx)
         SCROLL_VIEW -> NilkScroll(ctx)
@@ -244,8 +243,8 @@ object NilkWidgets {
             }
             is NilkTabs -> if (name == "selected") view.selected = if (unset) 0 else i.toInt()
             is NilkScroll -> if (name == "axis") view.setVertical(unset || i != 0L)
-            is Button -> when (name) {
-                "label" -> view.text = if (unset) "" else s
+            is NilkButton -> when (name) {
+                "label" -> view.label = if (unset) "" else s!!
                 "enabled" -> view.isEnabled = unset || b
             }
         }
