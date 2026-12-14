@@ -9,13 +9,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.util.Log
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -419,8 +415,7 @@ class NilkTabs(context: Context) : NilkView(context) {
         set(v) { field = v; refresh() }
     /** The navigation bar below the tab bar, in dp. */
     private var bottomDp = 0f
-    private val bar = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
+    private val bar = NilkTabBar(context).apply {
         setBackgroundColor(NilkNav.themeColor(context, android.R.attr.colorBackground))
         elevation = NilkNav.dp(this@NilkTabs, 8f).toFloat()
     }
@@ -450,29 +445,7 @@ class NilkTabs(context: Context) : NilkView(context) {
                 else NilkNav.themeColor(context, android.R.attr.textColorSecondary)
             val iconPath = (if (on) s.tabSelectedIcon else null) ?: s.tabIcon
             val icon = iconPath?.let { NilkNav.tabIcon(context, it) }
-            val label = TextView(context).apply {
-                text = s.label
-                gravity = Gravity.CENTER
-                // Smaller under an icon, as in Material's bottom navigation.
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (icon != null) 12f else 14f)
-                setTextColor(color)
-                typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            }
-            val item = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                if (icon != null) {
-                    val size = NilkNav.dp(this@NilkTabs, NilkNav.TAB_ICON_DP)
-                    addView(ImageView(context).apply {
-                        setImageBitmap(icon)
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        // Single-colour icons take the item's colour.
-                        setColorFilter(color, PorterDuff.Mode.SRC_IN)
-                        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-                    }, LinearLayout.LayoutParams(size, size))
-                }
-                addView(label, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            val item = NilkTabItem(context, s.label, icon, color, on).apply {
                 isSelected = on
                 contentDescription = s.label
                 val ripple = TypedValue()
@@ -487,7 +460,7 @@ class NilkTabs(context: Context) : NilkView(context) {
                     }
                 }
             }
-            bar.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            bar.addView(item)
         }
     }
 
@@ -526,6 +499,120 @@ class NilkTabs(context: Context) : NilkView(context) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }
+
+/**
+ * The tab bar: its items side by side, sharing its width equally (as a
+ * horizontal `LinearLayout` of weight-1 children does: each its share of
+ * what's left, rounded down), the full height above its bottom padding
+ * (the navigation bar).
+ */
+class NilkTabBar(context: Context) : ViewGroup(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val height = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(width, height)
+        val itemHeight = max(height - paddingTop - paddingBottom, 0)
+        var remaining = width
+        var weights = childCount.toFloat()
+        for (i in 0 until childCount) {
+            val share = (remaining / weights).toInt()
+            remaining -= share
+            weights -= 1f
+            getChildAt(i).measure(
+                MeasureSpec.makeMeasureSpec(share, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(itemHeight, MeasureSpec.EXACTLY))
+        }
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        var x = paddingLeft
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            c.layout(x, paddingTop, x + c.measuredWidth, paddingTop + c.measuredHeight)
+            x += c.measuredWidth
+        }
+    }
+}
+
+/**
+ * A tab bar item: its icon (if any, tinted [color]) above its label,
+ * centred together, drawn as an `ImageView` (`FIT_CENTER`) above a
+ * wrap-content `TextView` in a vertical `LinearLayout` would draw them.
+ */
+class NilkTabItem(
+    context: Context, label: String, private val icon: Bitmap?, color: Int, bold: Boolean,
+) : View(context) {
+    private val text = label
+    private val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        density = resources.displayMetrics.density
+        // Smaller under an icon, as in Material's bottom navigation.
+        textSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP, if (icon != null) 12f else 14f, resources.displayMetrics)
+        typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        this.color = color
+    }
+    /** Single-colour icons take the item's colour. */
+    private val iconPaint = android.graphics.Paint(
+        android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.DITHER_FLAG,
+    ).apply {
+        colorFilter = android.graphics.PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+    }
+    private val iconMatrix = android.graphics.Matrix()
+    private val iconSize = if (icon != null) NilkNav.dp(this, NilkNav.TAB_ICON_DP) else 0
+    private var layout: android.text.Layout? = null
+
+    /** The label laid out as a wrap-content TextView at most [max] wide. */
+    private fun label(max: Int): android.text.Layout {
+        layout?.takeIf { it.width <= max }?.let { return it }
+        val boring = android.text.BoringLayout.isBoring(text, paint)
+        val l = if (boring != null && boring.width <= max) {
+            android.text.BoringLayout.make(
+                text, paint, boring.width, android.text.Layout.Alignment.ALIGN_CENTER,
+                1f, 0f, boring, true)
+        } else {
+            val desired = kotlin.math.ceil(android.text.Layout.getDesiredWidth(text, paint)).toInt()
+            android.text.StaticLayout.Builder
+                .obtain(text, 0, text.length, paint, min(desired, max).coerceAtLeast(0))
+                .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+                .setIncludePad(true)
+                .setUseLineSpacingFromFallbacks(true)
+                .setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY)
+                .setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE)
+                .build()
+        }
+        layout = l
+        return l
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        layout = null
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val l = label(width)
+        val labelWidth = l.width
+        // Top of the centred column, in whole pixels as LinearLayout puts it.
+        var y = (height - (iconSize + l.height)) / 2
+        if (icon != null) {
+            iconMatrix.setRectToRect(
+                android.graphics.RectF(0f, 0f, icon.width.toFloat(), icon.height.toFloat()),
+                android.graphics.RectF(0f, 0f, iconSize.toFloat(), iconSize.toFloat()),
+                android.graphics.Matrix.ScaleToFit.CENTER)
+            iconMatrix.postTranslate(((width - iconSize) / 2).toFloat(), y.toFloat())
+            canvas.drawBitmap(icon, iconMatrix, iconPaint)
+            y += iconSize
+        }
+        canvas.save()
+        canvas.translate(((width - labelWidth) / 2).toFloat(), y.toFloat())
+        // Clipped to the label's box, as a TextView clips to its bounds (a
+        // bold glyph's edge can stand past its advance).
+        canvas.clipRect(0, 0, labelWidth, l.height)
+        l.draw(canvas)
+        canvas.restore()
+    }
+}
+
 
 /**
  * A screen's header: a navigation button (back or close) at the start and

@@ -20,12 +20,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
-import android.widget.ImageView
-import android.widget.ScrollView
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -195,7 +190,7 @@ object NilkWidgets {
     @JvmStatic
     fun create(ctx: Context, kind: Int): View = when (kind) {
         TEXT -> NilkView.newText(ctx)
-        BUTTON -> Button(ctx)
+        BUTTON -> NilkButton(ctx)
         IMAGE -> NilkImage(ctx)
         TEXT_FIELD -> NilkField(ctx)
         SCROLL_VIEW -> NilkScroll(ctx)
@@ -227,11 +222,7 @@ object NilkWidgets {
                 "src" -> view.setSrc(if (unset) null else s)
                 "fit" -> view.setFit(if (unset) NilkImage.SCALE_DOWN else i.toInt())
                 // Flutter's `color` with BlendMode.srcIn.
-                "tint" -> if (unset) {
-                    view.clearColorFilter()
-                } else {
-                    view.setColorFilter(i.toInt(), android.graphics.PorterDuff.Mode.SRC_IN)
-                }
+                "tint" -> view.setTint(if (unset) null else i.toInt())
             }
             is NilkScreen -> when (name) {
                 "title" -> view.title = if (unset) null else s
@@ -244,8 +235,8 @@ object NilkWidgets {
             }
             is NilkTabs -> if (name == "selected") view.selected = if (unset) 0 else i.toInt()
             is NilkScroll -> if (name == "axis") view.setVertical(unset || i != 0L)
-            is Button -> when (name) {
-                "label" -> view.text = if (unset) "" else s
+            is NilkButton -> when (name) {
+                "label" -> view.label = if (unset) "" else s!!
                 "enabled" -> view.isEnabled = unset || b
             }
         }
@@ -512,38 +503,70 @@ class NilkField(ctx: Context) : EditText(ctx) {
 }
 
 /**
- * A scroll view (`SingleChildScrollView`, `ListView`): a native
- * [ScrollView] or [HorizontalScrollView] around [content], where Rust puts
- * the children (at frames in content coordinates) and sets the size.
+ * A scroll view (`SingleChildScrollView`, `ListView`) around [content],
+ * where Rust puts the children (at frames in content coordinates) and sets
+ * the size. It scrolls itself, as `android.widget.ScrollView` and
+ * `HorizontalScrollView` do, and is ported from them (#173): touches are
+ * taken from children once they move past the touch slop along the axis,
+ * flings run on an [OverScroller], and the edges stretch (Android 12+) or
+ * glow ([EdgeEffect]). Built with the theme's `scrollViewStyle`, for its
+ * scroll bars.
  */
-class NilkScroll(ctx: Context) : FrameLayout(ctx) {
+class NilkScroll(ctx: Context) : ViewGroup(ctx, null, android.R.attr.scrollViewStyle) {
     val content = NilkView(ctx)
     var node = 0L
     var listening = false
     private var vertical = true
-    private var scroller: FrameLayout = makeScroller(true)
     private val density = resources.displayMetrics.density
     private var reported = floatArrayOf(Float.NaN, Float.NaN)
 
+    private val scroller = android.widget.OverScroller(ctx)
+    private val edgeStart = android.widget.EdgeEffect(ctx)
+    private val edgeEnd = android.widget.EdgeEffect(ctx)
+    private val touchSlop: Int
+    private val minVelocity: Int
+    private val maxVelocity: Int
+    private val wheelFactor: Float
+    private var velocity: VelocityTracker? = null
+    private var dragging = false
+    private var lastMotion = 0
+    private var activePointer = INVALID_POINTER
+    /** When [smoothScrollBy] last ran, for its 250 ms rule. */
+    private var lastScroll = 0L
+    private var layoutDirty = true
+    private var childToScrollTo: View? = null
+    private val rect = android.graphics.Rect()
+
     init {
-        scroller.addView(content)
-        addView(scroller, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        val c = ViewConfiguration.get(ctx)
+        touchSlop = c.scaledTouchSlop
+        minVelocity = c.scaledMinimumFlingVelocity
+        maxVelocity = c.scaledMaximumFlingVelocity
+        wheelFactor = if (Build.VERSION.SDK_INT >= 26) {
+            c.scaledVerticalScrollFactor
+        } else {
+            64 * density
+        }
+        isFocusable = true
+        descendantFocusability = FOCUS_AFTER_DESCENDANTS
+        setWillNotDraw(false)
+        addView(content)
     }
 
-    private fun makeScroller(vertical: Boolean): FrameLayout {
-        val s: FrameLayout = if (vertical) ScrollView(context) else HorizontalScrollView(context)
-        s.setOnScrollChangeListener { _, _, _, _, _ -> report() }
-        return s
+    private companion object {
+        const val INVALID_POINTER = -1
+        /** `ScrollView.ANIMATED_SCROLL_GAP`. */
+        const val ANIMATED_SCROLL_GAP = 250L
     }
 
     fun setVertical(v: Boolean) {
         if (v == vertical) return
         vertical = v
-        scroller.removeView(content)
-        removeView(scroller)
-        scroller = makeScroller(v)
-        scroller.addView(content)
-        addView(scroller, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        scroller.abortAnimation()
+        super.scrollTo(0, 0)
+        isVerticalScrollBarEnabled = v
+        isHorizontalScrollBarEnabled = !v
+        requestLayout()
     }
 
     fun setContentSize(widthDp: Float, heightDp: Float) {
@@ -558,36 +581,583 @@ class NilkScroll(ctx: Context) : FrameLayout(ctx) {
         // After the pending layout pass, so the new content size applies.
         post {
             val px = (offsetDp * density).roundToInt()
-            when (val s = scroller) {
-                is ScrollView -> if (animated) s.smoothScrollTo(0, px) else s.scrollTo(0, px)
-                is HorizontalScrollView ->
-                    if (animated) s.smoothScrollTo(px, 0) else s.scrollTo(px, 0)
+            if (vertical) {
+                if (animated) smoothScrollBy(0, px - scrollY) else scrollTo(scrollX, px)
+            } else {
+                if (animated) smoothScrollBy(px - scrollX, 0) else scrollTo(px, scrollY)
             }
             report()
         }
     }
 
+    // --- Size and layout --------------------------------------------------
+
+    /** The viewport's length along the axis. */
+    private fun viewport(): Int =
+        if (vertical) height - paddingTop - paddingBottom else width - paddingLeft - paddingRight
+
+    /** The content's length along the axis. */
+    private fun contentLength(): Int = if (vertical) content.height else content.width
+
+    /** The largest offset. */
+    private fun scrollRange(): Int = max(0, contentLength() - viewport())
+
+    private fun offset(): Int = if (vertical) scrollY else scrollX
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(w, h)
+        val innerW = max(0, w - paddingLeft - paddingRight)
+        val innerH = max(0, h - paddingTop - paddingBottom)
+        // As a ScrollView measures its child (Android 6+): unbounded along
+        // the axis, with the viewport's size as the hint.
+        content.measure(
+            MeasureSpec.makeMeasureSpec(innerW, if (vertical) MeasureSpec.EXACTLY else MeasureSpec.UNSPECIFIED),
+            MeasureSpec.makeMeasureSpec(innerH, if (vertical) MeasureSpec.UNSPECIFIED else MeasureSpec.EXACTLY))
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        content.layout(
+            paddingLeft, paddingTop,
+            paddingLeft + content.measuredWidth, paddingTop + content.measuredHeight)
+        layoutDirty = false
+        childToScrollTo?.let { if (isDescendant(it)) scrollToChild(it) }
+        childToScrollTo = null
+        // The content may have shrunk below the offset.
+        scrollTo(scrollX, scrollY)
+    }
+
+    override fun requestLayout() {
+        layoutDirty = true
+        super.requestLayout()
+    }
+
+    override fun scrollTo(x: Int, y: Int) {
+        // Clamped to the content, as a ScrollView.
+        val nx = if (vertical) 0 else x.coerceIn(0, scrollRange())
+        val ny = if (vertical) y.coerceIn(0, scrollRange()) else 0
+        if (nx != scrollX || ny != scrollY) super.scrollTo(nx, ny)
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        report()
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        // Drawn within its bounds: its parent (a NilkView) doesn't clip its
+        // children, and a ViewGroup clips its scrolled children only when it
+        // has padding. (The ScrollView was clipped by its FrameLayout.)
+        clipBounds = android.graphics.Rect(0, 0, w, h)
         post { report() }
+        // The keyboard shrank it: keep a focused child that was visible so.
+        val focused = findFocus()
+        if (focused == null || focused === this) return
+        if (isWithinDeltaOfScreen(focused, 0, if (vertical) oldh else oldw)) {
+            focused.getDrawingRect(rect)
+            offsetDescendantRectToMyCoords(focused, rect)
+            scrollBy(rect)
+        }
     }
 
     private fun report() {
         if (!listening) return
-        val offset = (if (vertical) scroller.scrollY else scroller.scrollX) / density
+        val offset = offset() / density
         val extent = if (vertical) content.contentHeight - height else content.contentWidth - width
         val maxOffset = max(0, extent) / density
         if (offset == reported[0] && maxOffset == reported[1]) return
         reported = floatArrayOf(offset, maxOffset)
         NilkEvents.send(node, NilkEvents.SCROLL, offset, maxOffset)
     }
+
+    // --- Touches -----------------------------------------------------------
+
+    private fun motion(e: MotionEvent, index: Int): Int =
+        (if (vertical) e.getY(index) else e.getX(index)).toInt()
+
+    /** Where along the edge a touch is, 0..1, as `EdgeEffect` wants it. */
+    private fun across(e: MotionEvent, index: Int): Float =
+        if (vertical) e.getX(index) / width else e.getY(index) / height
+
+    private fun canOverscroll(): Boolean = when (overScrollMode) {
+        OVER_SCROLL_ALWAYS -> true
+        OVER_SCROLL_IF_CONTENT_SCROLLS -> scrollRange() > 0
+        else -> false
+    }
+
+    private fun inChild(x: Int, y: Int): Boolean {
+        val sx = scrollX
+        val sy = scrollY
+        return y >= content.top - sy && y < content.bottom - sy &&
+            x >= content.left - sx && x < content.right - sx
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        val action = e.actionMasked
+        if (action == MotionEvent.ACTION_MOVE && dragging) return true
+        if (offset() == 0 && !canScroll(1)) return false
+        when (action) {
+            MotionEvent.ACTION_MOVE -> {
+                if (activePointer != INVALID_POINTER) {
+                    val index = e.findPointerIndex(activePointer)
+                    if (index >= 0) {
+                        val m = motion(e, index)
+                        if (kotlin.math.abs(m - lastMotion) > touchSlop) {
+                            dragging = true
+                            lastMotion = m
+                            tracker().addMovement(e)
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                    }
+                }
+            }
+            MotionEvent.ACTION_DOWN -> {
+                if (!inChild(e.x.toInt(), e.y.toInt())) {
+                    dragging = false
+                    recycleTracker()
+                } else {
+                    lastMotion = motion(e, 0)
+                    activePointer = e.getPointerId(0)
+                    velocity?.clear()
+                    tracker().addMovement(e)
+                    // Touching a fling (or an edge still moving) catches it.
+                    scroller.computeScrollOffset()
+                    dragging = !scroller.isFinished || !edgeStart.isFinished || !edgeEnd.isFinished
+                    if (stretched(edgeStart) || stretched(edgeEnd)) {
+                        scroller.abortAnimation()
+                    }
+                }
+            }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
+                dragging = false
+                activePointer = INVALID_POINTER
+                recycleTracker()
+                if (springBack()) postInvalidateOnAnimation()
+            }
+            MotionEvent.ACTION_POINTER_UP -> secondaryPointerUp(e)
+        }
+        return dragging
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        tracker()
+        val moved = MotionEvent.obtain(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (childCount == 0) {
+                    moved.recycle()
+                    return false
+                }
+                dragging = !scroller.isFinished
+                if (dragging) parent?.requestDisallowInterceptTouchEvent(true)
+                if (!scroller.isFinished) scroller.abortAnimation()
+                lastMotion = motion(e, 0)
+                activePointer = e.getPointerId(0)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val index = e.findPointerIndex(activePointer)
+                if (index >= 0) drag(e, index)
+            }
+            MotionEvent.ACTION_UP -> {
+                if (dragging) {
+                    val t = tracker()
+                    t.computeCurrentVelocity(1000, maxVelocity.toFloat())
+                    val v = (if (vertical) t.getYVelocity(activePointer) else t.getXVelocity(activePointer)).toInt()
+                    if (kotlin.math.abs(v) > minVelocity) {
+                        flingOrAbsorb(-v)
+                    } else if (springBack()) {
+                        postInvalidateOnAnimation()
+                    }
+                    activePointer = INVALID_POINTER
+                    endDrag()
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (dragging && childCount > 0) {
+                    if (springBack()) postInvalidateOnAnimation()
+                    activePointer = INVALID_POINTER
+                    endDrag()
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val index = e.actionIndex
+                lastMotion = motion(e, index)
+                activePointer = e.getPointerId(index)
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                secondaryPointerUp(e)
+                val index = e.findPointerIndex(activePointer)
+                if (index >= 0) lastMotion = motion(e, index)
+            }
+        }
+        velocity?.addMovement(moved)
+        moved.recycle()
+        return true
+    }
+
+    /** A move while touched: past the slop, scrolls; past an end, pulls its edge. */
+    private fun drag(e: MotionEvent, index: Int) {
+        val m = motion(e, index)
+        var delta = lastMotion - m
+        delta -= releaseEdge(delta, across(e, index))
+        if (!dragging && kotlin.math.abs(delta) > touchSlop) {
+            parent?.requestDisallowInterceptTouchEvent(true)
+            dragging = true
+            delta += if (delta > 0) -touchSlop else touchSlop
+        }
+        if (!dragging) return
+        lastMotion = m
+        val old = offset()
+        val range = scrollRange()
+        if (vertical) scrollTo(scrollX, old + delta) else scrollTo(old + delta, scrollY)
+        if (canOverscroll()) {
+            val pulledTo = old + delta
+            val length = (if (vertical) height else width).toFloat()
+            if (pulledTo < 0) {
+                pull(edgeStart, -delta / length, 1f - across(e, index))
+                if (!edgeEnd.isFinished) edgeEnd.onRelease()
+            } else if (pulledTo > range) {
+                pull(edgeEnd, delta / length, across(e, index))
+                if (!edgeStart.isFinished) edgeStart.onRelease()
+            }
+            if (!edgeStart.isFinished || !edgeEnd.isFinished) postInvalidateOnAnimation()
+        }
+    }
+
+    private fun pull(edge: android.widget.EdgeEffect, distance: Float, across: Float) {
+        if (Build.VERSION.SDK_INT >= 31) edge.onPullDistance(distance, across) else edge.onPull(distance, across)
+    }
+
+    private fun stretched(edge: android.widget.EdgeEffect): Boolean =
+        Build.VERSION.SDK_INT >= 31 && edge.distance != 0f
+
+    /**
+     * Moving back from a stretched edge first undoes the stretch (Android
+     * 12+): the pixels of [delta] that did so.
+     */
+    private fun releaseEdge(delta: Int, across: Float): Int {
+        if (Build.VERSION.SDK_INT < 31) return 0
+        val length = (if (vertical) height else width).toFloat()
+        val pull = delta / length
+        var consumed = 0f
+        if (edgeStart.distance != 0f) {
+            consumed = -edgeStart.onPullDistance(-pull, 1f - across)
+            if (edgeStart.distance == 0f) edgeStart.onRelease()
+        } else if (edgeEnd.distance != 0f) {
+            consumed = edgeEnd.onPullDistance(pull, across)
+            if (edgeEnd.distance == 0f) edgeEnd.onRelease()
+        }
+        val px = (consumed * length).roundToInt()
+        if (px != 0) invalidate()
+        return px
+    }
+
+    /** A fling: into a stretched edge it is absorbed there (Android 12+). */
+    private fun flingOrAbsorb(v: Int) {
+        if (stretched(edgeStart) && v < 0) {
+            edgeStart.onAbsorb(-v)
+        } else if (stretched(edgeEnd) && v > 0) {
+            edgeEnd.onAbsorb(v)
+        } else {
+            fling(v)
+        }
+    }
+
+    private fun fling(v: Int) {
+        if (childCount == 0) return
+        val view = viewport()
+        val range = max(0, contentLength() - view)
+        if (vertical) {
+            scroller.fling(scrollX, scrollY, 0, v, 0, 0, 0, range, 0, view / 2)
+        } else {
+            scroller.fling(scrollX, scrollY, v, 0, 0, range, 0, 0, view / 2, 0)
+        }
+        postInvalidateOnAnimation()
+    }
+
+    private fun springBack(): Boolean =
+        if (vertical) scroller.springBack(scrollX, scrollY, 0, 0, 0, scrollRange())
+        else scroller.springBack(scrollX, scrollY, 0, scrollRange(), 0, 0)
+
+    private fun endDrag() {
+        dragging = false
+        recycleTracker()
+        edgeStart.onRelease()
+        edgeEnd.onRelease()
+    }
+
+    private fun secondaryPointerUp(e: MotionEvent) {
+        val index = e.actionIndex
+        if (e.getPointerId(index) == activePointer) {
+            val other = if (index == 0) 1 else 0
+            lastMotion = motion(e, other)
+            activePointer = e.getPointerId(other)
+            velocity?.clear()
+        }
+    }
+
+    private fun tracker(): VelocityTracker = velocity ?: VelocityTracker.obtain().also { velocity = it }
+
+    private fun recycleTracker() {
+        velocity?.recycle()
+        velocity = null
+    }
+
+    override fun requestDisallowInterceptTouchEvent(disallow: Boolean) {
+        if (disallow) recycleTracker()
+        super.requestDisallowInterceptTouchEvent(disallow)
+    }
+
+    override fun computeScroll() {
+        if (!scroller.computeScrollOffset()) return
+        val old = offset()
+        val now = if (vertical) scroller.currY else scroller.currX
+        if (now != old) {
+            val range = scrollRange()
+            // Past an end the fling stops there and the edge takes it.
+            if (vertical) super.scrollTo(scrollX, now.coerceIn(0, range))
+            else super.scrollTo(now.coerceIn(0, range), scrollY)
+            if (canOverscroll()) {
+                val v = scroller.currVelocity.toInt()
+                if (now < 0 && old >= 0) {
+                    edgeStart.onAbsorb(v)
+                    scroller.abortAnimation()
+                } else if (now > range && old <= range) {
+                    edgeEnd.onAbsorb(v)
+                    scroller.abortAnimation()
+                }
+            }
+        }
+        if (!awakenScrollBars()) postInvalidateOnAnimation()
+    }
+
+    /** Scrolls by ([dx], [dy]), animated, as `ScrollView.smoothScrollBy`. */
+    private fun smoothScrollBy(dx: Int, dy: Int) {
+        if (childCount == 0) return
+        val now = android.view.animation.AnimationUtils.currentAnimationTimeMillis()
+        if (now - lastScroll > ANIMATED_SCROLL_GAP) {
+            val range = scrollRange()
+            if (vertical) {
+                val d = (scrollY + dy).coerceIn(0, range) - scrollY
+                scroller.startScroll(scrollX, scrollY, 0, d)
+            } else {
+                val d = (scrollX + dx).coerceIn(0, range) - scrollX
+                scroller.startScroll(scrollX, scrollY, d, 0)
+            }
+            postInvalidateOnAnimation()
+        } else {
+            if (!scroller.isFinished) scroller.abortAnimation()
+            scrollBy(dx, dy)
+        }
+        lastScroll = android.view.animation.AnimationUtils.currentAnimationTimeMillis()
+    }
+
+    private fun canScroll(direction: Int): Boolean =
+        if (vertical) canScrollVertically(direction) else canScrollHorizontally(direction)
+
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_SCROLL &&
+            e.isFromSource(android.view.InputDevice.SOURCE_CLASS_POINTER)
+        ) {
+            val axis = if (vertical) {
+                e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            } else {
+                val h = e.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                if (h != 0f) -h else e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            }
+            val delta = (axis * wheelFactor).roundToInt()
+            if (delta != 0) {
+                val old = offset()
+                val to = (old - delta).coerceIn(0, scrollRange())
+                if (to != old) {
+                    if (vertical) super.scrollTo(scrollX, to) else super.scrollTo(to, scrollY)
+                    return true
+                }
+            }
+        }
+        return super.onGenericMotionEvent(e)
+    }
+
+    // --- Edges and scroll bars --------------------------------------------
+
+    override fun draw(canvas: android.graphics.Canvas) {
+        super.draw(canvas)
+        val w = width
+        val h = height
+        if (!edgeStart.isFinished) {
+            val saved = canvas.save()
+            if (vertical) {
+                canvas.translate(0f, min(0, scrollY).toFloat())
+                edgeStart.setSize(w, h)
+            } else {
+                val inner = h - paddingTop - paddingBottom
+                canvas.rotate(270f)
+                canvas.translate((-inner + paddingTop).toFloat(), min(0, scrollX).toFloat())
+                edgeStart.setSize(inner, w)
+            }
+            if (edgeStart.draw(canvas)) postInvalidateOnAnimation()
+            canvas.restoreToCount(saved)
+        }
+        if (!edgeEnd.isFinished) {
+            val saved = canvas.save()
+            if (vertical) {
+                canvas.translate(-w.toFloat(), (max(scrollRange(), scrollY) + h).toFloat())
+                canvas.rotate(180f, w.toFloat(), 0f)
+                edgeEnd.setSize(w, h)
+            } else {
+                val inner = h - paddingTop - paddingBottom
+                canvas.rotate(90f)
+                canvas.translate(-paddingTop.toFloat(), -(max(scrollRange(), scrollX) + w).toFloat())
+                edgeEnd.setSize(inner, w)
+            }
+            if (edgeEnd.draw(canvas)) postInvalidateOnAnimation()
+            canvas.restoreToCount(saved)
+        }
+    }
+
+    override fun computeVerticalScrollRange(): Int = if (vertical) barRange() else super.computeVerticalScrollRange()
+    override fun computeHorizontalScrollRange(): Int = if (vertical) super.computeHorizontalScrollRange() else barRange()
+    override fun computeVerticalScrollOffset(): Int = max(0, super.computeVerticalScrollOffset())
+    override fun computeHorizontalScrollOffset(): Int = max(0, super.computeHorizontalScrollOffset())
+
+    /** The scroll bar's range, longer while past an end, as a ScrollView's. */
+    private fun barRange(): Int {
+        val view = viewport()
+        var range = if (vertical) content.bottom else content.right
+        val offset = offset()
+        val over = max(0, range - view)
+        if (offset < 0) range -= offset else if (offset > over) range += offset - over
+        return range
+    }
+
+    // --- Focus -------------------------------------------------------------
+
+    override fun requestChildFocus(child: View?, focused: View?) {
+        if (focused != null && (Build.VERSION.SDK_INT < 28 || focused.revealOnFocusHint)) {
+            if (!layoutDirty) scrollToChild(focused) else childToScrollTo = focused
+        }
+        super.requestChildFocus(child, focused)
+    }
+
+    override fun requestChildRectangleOnScreen(
+        child: View, rectangle: android.graphics.Rect, immediate: Boolean,
+    ): Boolean {
+        rectangle.offset(child.left - child.scrollX, child.top - child.scrollY)
+        val delta = deltaToShow(rectangle)
+        if (delta == 0) return false
+        if (immediate) {
+            if (vertical) scrollBy(0, delta) else scrollBy(delta, 0)
+        } else {
+            if (vertical) smoothScrollBy(0, delta) else smoothScrollBy(delta, 0)
+        }
+        return true
+    }
+
+    private fun scrollToChild(child: View) {
+        child.getDrawingRect(rect)
+        offsetDescendantRectToMyCoords(child, rect)
+        scrollBy(rect)
+    }
+
+    private fun scrollBy(r: android.graphics.Rect) {
+        val delta = deltaToShow(r)
+        if (delta != 0) if (vertical) scrollBy(0, delta) else scrollBy(delta, 0)
+    }
+
+    private fun isDescendant(v: View): Boolean {
+        if (v === this) return true
+        val p = v.parent
+        return p is View && isDescendant(p)
+    }
+
+    private fun isWithinDeltaOfScreen(v: View, delta: Int, length: Int): Boolean {
+        v.getDrawingRect(rect)
+        offsetDescendantRectToMyCoords(v, rect)
+        val start = if (vertical) rect.top else rect.left
+        val end = if (vertical) rect.bottom else rect.right
+        return end + delta >= offset() && start - delta <= offset() + length
+    }
+
+    /**
+     * How far to scroll to show [r] (in content coordinates), as
+     * `ScrollView.computeScrollDeltaToGetChildRectOnScreen`.
+     */
+    private fun deltaToShow(r: android.graphics.Rect): Int {
+        if (childCount == 0) return 0
+        val length = if (vertical) height else width
+        val screenStart = offset()
+        val screenEnd = screenStart + length
+        val start = if (vertical) r.top else r.left
+        val end = if (vertical) r.bottom else r.right
+        val size = end - start
+        var delta = 0
+        if (end > screenEnd && start > screenStart) {
+            delta += if (size > length) start - screenStart else end - screenEnd
+            val contentEnd = if (vertical) content.bottom else content.right
+            delta = min(delta, contentEnd - screenEnd)
+        } else if (start < screenStart && end < screenEnd) {
+            delta -= if (size > length) screenEnd - end else screenStart - start
+            delta = max(delta, -offset())
+        }
+        return delta
+    }
+
+    // --- Accessibility -----------------------------------------------------
+
+    override fun getAccessibilityClassName(): CharSequence =
+        if (vertical) "android.widget.ScrollView" else "android.widget.HorizontalScrollView"
+
+    override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        val range = scrollRange()
+        if (isEnabled && range > 0) {
+            info.isScrollable = true
+            if (offset() > 0) {
+                info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+            }
+            if (offset() < range) {
+                info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+            }
+        }
+    }
+
+    override fun onInitializeAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent) {
+        super.onInitializeAccessibilityEvent(event)
+        val range = scrollRange()
+        event.isScrollable = range > 0
+        event.scrollX = scrollX
+        event.scrollY = scrollY
+        event.maxScrollX = if (vertical) scrollX else range
+        event.maxScrollY = if (vertical) range else scrollY
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
+        if (super.performAccessibilityAction(action, arguments)) return true
+        if (!isEnabled) return false
+        val page = viewport()
+        val to = when (action) {
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ->
+                min(offset() + page, scrollRange())
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD ->
+                max(offset() - page, 0)
+            else -> return false
+        }
+        if (to == offset()) return false
+        if (vertical) smoothScrollBy(0, to - offset()) else smoothScrollBy(to - offset(), 0)
+        return true
+    }
 }
 
 /**
  * An `Image`: loaded by [NilkImages], drawn with Flutter's `BoxFit` (one
  * image pixel is one logical pixel at natural size), clipped to its bounds.
+ * A View that draws the bitmap itself, not an `android.widget.ImageView`
+ * (#173). Rust sizes it from the size [NilkEvents.IMAGE_LOADED] reports.
  */
-class NilkImage(ctx: Context) : ImageView(ctx) {
+class NilkImage(ctx: Context) : View(ctx) {
     companion object {
         // BoxFit codes.
         const val FILL = 0
@@ -608,17 +1178,18 @@ class NilkImage(ctx: Context) : ImageView(ctx) {
     /** The image's size in image pixels (it may be decoded smaller). */
     private var naturalW = 0
     private var naturalH = 0
-
-    init {
-        scaleType = ScaleType.MATRIX
-        cropToPadding = true
-    }
+    private var bitmap: Bitmap? = null
+    /** Bitmap pixels to view pixels, for [fit]. */
+    private val matrix = Matrix()
+    /** Filtered when scaled, as a `BitmapDrawable` draws. */
+    private val paint = android.graphics.Paint(
+        android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.DITHER_FLAG)
 
     fun setSrc(s: String?) {
         if (s == src) return
         src = s
         val gen = ++generation
-        setImageDrawable(null)
+        setBitmap(null)
         naturalW = 0
         naturalH = 0
         if (s == null) return
@@ -631,8 +1202,7 @@ class NilkImage(ctx: Context) : ImageView(ctx) {
                 if (image != null) {
                     naturalW = image.width
                     naturalH = image.height
-                    setImageBitmap(image.bitmap)
-                    updateMatrix()
+                    setBitmap(image.bitmap)
                     if (listening) {
                         NilkEvents.send(
                             node, NilkEvents.IMAGE_LOADED,
@@ -645,9 +1215,24 @@ class NilkImage(ctx: Context) : ImageView(ctx) {
         }
     }
 
+    private fun setBitmap(b: Bitmap?) {
+        bitmap = b
+        updateMatrix()
+        invalidate()
+    }
+
     fun setFit(f: Int) {
         fit = f
         updateMatrix()
+        invalidate()
+    }
+
+    /** `tint`: Flutter's `color` with `BlendMode.srcIn` (null: none). */
+    fun setTint(color: Int?) {
+        paint.colorFilter = color?.let {
+            android.graphics.PorterDuffColorFilter(it, android.graphics.PorterDuff.Mode.SRC_IN)
+        }
+        invalidate()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -656,11 +1241,11 @@ class NilkImage(ctx: Context) : ImageView(ctx) {
     }
 
     private fun updateMatrix() {
-        val d = drawable ?: return
-        val dw = d.intrinsicWidth.toFloat()
-        val dh = d.intrinsicHeight.toFloat()
-        val vw = width.toFloat()
-        val vh = height.toFloat()
+        val b = bitmap ?: return
+        val dw = b.width.toFloat()
+        val dh = b.height.toFloat()
+        val vw = (width - paddingLeft - paddingRight).toFloat()
+        val vh = (height - paddingTop - paddingBottom).toFloat()
         if (dw <= 0f || dh <= 0f || vw <= 0f || vh <= 0f) return
         // Natural size on screen: one image pixel per dp.
         val density = resources.displayMetrics.density
@@ -676,11 +1261,19 @@ class NilkImage(ctx: Context) : ImageView(ctx) {
             NONE -> nw to nh
             else -> min(1f, contain).let { nw * it to nh * it }
         }
-        val m = Matrix()
-        m.setScale(tw / dw, th / dh)
-        m.postTranslate((vw - tw) / 2, (vh - th) / 2)
-        imageMatrix = m
+        matrix.setScale(tw / dw, th / dh)
+        matrix.postTranslate(paddingLeft + (vw - tw) / 2, paddingTop + (vh - th) / 2)
     }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val b = bitmap ?: return
+        canvas.save()
+        canvas.clipRect(paddingLeft, paddingTop, width - paddingRight, height - paddingBottom)
+        canvas.drawBitmap(b, matrix, paint)
+        canvas.restore()
+    }
+
+    override fun getAccessibilityClassName(): CharSequence = "android.widget.ImageView"
 }
 
 /**
