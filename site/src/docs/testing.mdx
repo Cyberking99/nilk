@@ -78,7 +78,9 @@ making the next in the same test.
 
 - `app.settle()` waits for the app's tasks (`spawn`, `use_future`,
   `use_resource`), applies their results and flushes, repeating while
-  results start more tasks. It panics after 5 seconds.
+  results start more tasks. Tasks waiting for [held calls](#calls-in-flight)
+  can't finish, so it returns once only those are left. It panics after 5
+  seconds.
 - `app.set_app_state(AppState::Background)`, `app.memory_warning()`,
   `app.resize(size)`, `app.set_color_scheme(ColorScheme::Dark)` and
   `app.set_text_scale(2.0)` play what the system does.
@@ -112,6 +114,35 @@ fn reads_the_battery() {
 
 Each plugin's page gives its channel name, and its tests in the Nilk
 repository are worked examples. See [Writing a plugin](/docs/plugins/writing).
+
+### Calls in flight
+
+`hold(channel, method)` keeps the calls to a method waiting instead of
+answering them, so a test can check the app while they're in flight: a
+loading state, leaving the screen before the answer comes, answers in
+another order.
+
+```rust
+#[test]
+fn shows_loading_until_the_answer() {
+    let native = MockPlatform::install();
+    let levels = native.hold("nilk.battery", "level");
+    let mut app = TestApp::new(App::new());
+    app.settle();
+    assert!(app.tree().contains("Loading"));
+    levels.next().reply(Ok(0.5));
+    app.settle();
+}
+```
+
+- `next()` hands out the oldest call not handed out yet, and `len()`
+  counts them. Take several to answer them in another order.
+- A call's `reply(Ok(value))` or `fail(error)` answers it, and the app
+  gets the result at the next `settle()`. `args::<A>()` decodes its
+  arguments.
+- `awaited()` says whether Rust still waits for the answer. It turns
+  `false` once the task that made the call is cancelled, when its
+  component unmounts, say.
 
 ## The suite
 

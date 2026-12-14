@@ -221,3 +221,115 @@ fn calls_reach_native_code_in_the_order_they_are_made() {
         (0..50).collect::<Vec<_>>()
     );
 }
+
+// ---------------------------------------------------------------------------
+// Held calls
+
+#[test]
+fn a_held_call_shows_the_loading_state_until_it_is_answered() {
+    let native = MockPlatform::install();
+    let gets = native.hold("test.store", "get");
+    let mut app = app_reading("name");
+    // Returns although the call is still in flight.
+    app.settle();
+    assert!(app.tree().contains("loading"), "{}", app.tree());
+    let call = gets.next();
+    assert_eq!(call.args::<Get>(), Get { key: "name".into() });
+    call.reply(Ok(Some("Ada".to_string())));
+    app.settle();
+    assert!(
+        app.tree().contains(r#"ready Some(\"Ada\")"#),
+        "{}",
+        app.tree()
+    );
+}
+
+#[test]
+fn a_held_call_can_fail() {
+    let native = MockPlatform::install();
+    native.on("test.store", "get", |_: Get| Ok(Some("unused".to_string())));
+    // Holding wins over the handler.
+    let gets = native.hold("test.store", "get");
+    let mut app = app_reading("name");
+    app.settle();
+    gets.next().fail(PluginError::new("denied", "no access"));
+    app.settle();
+    assert!(app.tree().contains("failed denied"), "{}", app.tree());
+}
+
+#[component]
+fn Counter(log: Log) -> Widget {
+    let log = log.0.clone();
+    use_hook(move || {
+        spawn_then(STORE.call::<_, u32>("count", &()), move |n| {
+            log.borrow_mut().push(n.unwrap_or(0));
+        })
+    });
+    ui! { Text("counting") }
+}
+
+#[test]
+fn a_late_reply_after_unmount_changes_nothing() {
+    let native = MockPlatform::install();
+    let counts = native.hold("test.store", "count");
+    let log = Log(Rc::new(RefCell::new(Vec::new())));
+    let shown = Signal::new(true);
+    let l = log.clone();
+    let mut app = TestApp::with(move || {
+        let log = l.clone();
+        if shown.get() {
+            ui! { Counter(log: log) }
+        } else {
+            ui! { Text("none") }
+        }
+    });
+    app.settle();
+    let call = counts.next();
+    assert!(call.awaited());
+
+    app.update(|| shown.set(false));
+    // Unmounting cancelled the task; the runtime drops its future, and
+    // with it the call, on a pool thread.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    while call.awaited() && std::time::Instant::now() < deadline {
+        std::thread::yield_now();
+    }
+    assert!(!call.awaited());
+    call.reply(Ok(7u32));
+    app.settle();
+    assert!(log.0.borrow().is_empty(), "{:?}", log.0.borrow());
+}
+
+#[test]
+fn held_calls_can_be_answered_out_of_order() {
+    let native = MockPlatform::install();
+    let gets = native.hold("test.store", "get");
+    let got = Signal::new(Vec::<String>::new());
+    let mut app = TestApp::with(move || {
+        ui! {
+            Button(label: "load", on_pressed: move |_| {
+                for key in ["a", "b"] {
+                    let call = STORE.call::<_, Option<String>>("get", &Get { key: key.into() });
+                    spawn_then(call, move |r| {
+                        let value = r.ok().flatten().unwrap_or_default();
+                        got.update(|g| g.push(format!("{key}={value}")));
+                    });
+                }
+            })
+        }
+    });
+    app.press_button("load");
+    app.settle();
+    assert_eq!(gets.len(), 2);
+    let a = gets.next();
+    let b = gets.next();
+    assert_eq!(a.args::<Get>().key, "a");
+    assert!(gets.is_empty());
+
+    b.reply(Ok(Some("B".to_string())));
+    app.settle();
+    assert_eq!(got.get(), ["b=B"]);
+    a.reply(Ok(Some("A".to_string())));
+    app.settle();
+    assert_eq!(got.get(), ["b=B", "a=A"]);
+}

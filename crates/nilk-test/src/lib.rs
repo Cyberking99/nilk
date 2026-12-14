@@ -3,7 +3,7 @@
 
 mod mock;
 
-pub use mock::MockPlatform;
+pub use mock::{Held, HeldCall, MockPlatform};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
@@ -1290,20 +1290,29 @@ impl TestApp {
 
     /// Waits for the async tasks the app started (`spawn`, `use_future`,
     /// `use_resource`) to finish, applies their results and flushes,
-    /// repeating while results start more tasks. Panics after 5 seconds.
+    /// repeating while results start more tasks. Tasks waiting for calls
+    /// held with [`MockPlatform::hold`] can't finish until the test answers
+    /// them: it returns once only those are left. Panics after 5 seconds.
     pub fn settle(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        use std::time::{Duration, Instant};
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let busy = || nilk_core::task::in_flight() > mock::held_waiting();
         loop {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            nilk_core::task::wait_idle(left);
+            // A task can make a held call at any time, so check again
+            // every few milliseconds rather than wait for every task.
+            while busy() {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                nilk_core::task::wait_idle(left.min(Duration::from_millis(10)));
+            }
             self.flush();
-            if nilk_core::task::in_flight() == 0
-                && !nilk_core::task::wait_idle(std::time::Duration::ZERO)
-            {
+            if !busy() && !nilk_core::task::wait_idle(Duration::ZERO) {
                 return;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "tasks did not finish within 5 seconds"
             );
         }
