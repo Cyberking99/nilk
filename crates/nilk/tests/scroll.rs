@@ -121,6 +121,80 @@ fn controller_jumps_and_reports() {
     app.text_node("at 10");
 }
 
+#[component]
+fn AnimatedScroll() -> Widget {
+    let controller = use_scroll_controller();
+    Column::new()
+        .children(widgets![
+            text!("at {}", controller.offset()),
+            Button::new().label("far").on_pressed({
+                let c = controller.clone();
+                move |_| c.animate_to(1000.0)
+            }),
+            Expanded::new().child(
+                SingleChildScrollView::new()
+                    .controller(controller.clone())
+                    .child(Column::new().children(rows(100))),
+            ),
+        ])
+        .into()
+}
+
+#[test]
+fn animated_scroll_reports_intermediate_offsets() {
+    let mut app = TestApp::new(AnimatedScroll::new());
+    let sv = app.scroll_view(0);
+    app.animate_scrolls(4);
+
+    // 0 → 1000 in 4 frames: 250, 500, 750, 1000. Pressing flushes once,
+    // which applies the scroll and moves the first frame.
+    app.press_button("far");
+    assert_eq!(app.backend.scroll_offset(sv), 250.0);
+    app.text_node("at 250");
+
+    // Partway: the scroll-linked value follows the intermediate offset.
+    app.step_scroll();
+    assert_eq!(app.backend.scroll_offset(sv), 500.0);
+    app.text_node("at 500");
+
+    app.finish_scroll();
+    assert_eq!(app.backend.scroll_offset(sv), 1000.0);
+    app.text_node("at 1000");
+}
+
+#[test]
+fn animated_scrolls_still_jump_by_default() {
+    let mut app = TestApp::new(AnimatedScroll::new());
+    let sv = app.scroll_view(0);
+    app.log();
+    app.press_button("far");
+    assert!(
+        app.diff_log()
+            .iter()
+            .any(|op| op.contains("scroll_to") && op.ends_with("1000 animated"))
+    );
+    assert_eq!(app.backend.scroll_offset(sv), 1000.0);
+    app.text_node("at 1000");
+}
+
+#[test]
+fn user_scroll_cancels_an_animation() {
+    let mut app = TestApp::new(AnimatedScroll::new());
+    let sv = app.scroll_view(0);
+    app.animate_scrolls(10);
+
+    // 0 → 1000 in 10 frames: the first frame is 100.
+    app.press_button("far");
+    assert_eq!(app.backend.scroll_offset(sv), 100.0);
+
+    // A drag takes over; later flushes don't move it back.
+    app.scroll(sv, 42.0);
+    assert_eq!(app.backend.scroll_offset(sv), 42.0);
+    app.flush();
+    assert_eq!(app.backend.scroll_offset(sv), 42.0);
+    app.text_node("at 42");
+}
+
 // ---------------------------------------------------------------------------
 // ListView
 
