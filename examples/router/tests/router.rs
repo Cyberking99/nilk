@@ -80,3 +80,28 @@ fn a_website_opens_in_the_browser() {
         ["https://nilk.dev"]
     );
 }
+
+#[test]
+fn settings_follow_the_system_mode() {
+    use nilk::{ColorScheme, StyleProp};
+    use nilk_router::theme::{DARK, LIGHT};
+    let mut app = TestApp::opened_with(App::new(), "nilkrouter://settings");
+    assert!(app.tree().contains("Appearance: light"), "{}", app.tree());
+    assert!(
+        app.backend
+            .find_styled(&StyleProp::Background(LIGHT.card))
+            .is_some()
+    );
+    app.set_color_scheme(ColorScheme::Dark);
+    assert!(app.tree().contains("Appearance: dark"), "{}", app.tree());
+    assert!(
+        app.backend
+            .find_styled(&StyleProp::Background(DARK.card))
+            .is_some()
+    );
+    assert!(
+        app.backend
+            .find_styled(&StyleProp::Background(LIGHT.card))
+            .is_none()
+    );
+}

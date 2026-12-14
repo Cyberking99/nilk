@@ -213,6 +213,7 @@ impl VirtualDom {
         let window_signal = Signal::new(WindowMetrics::default());
         hooks::set_window_signal(Some(window_signal));
         crate::lifecycle::set_app_state_signal(Some(Signal::new(crate::AppState::Active)));
+        crate::color_scheme::set_signal(Some(Signal::new(crate::ColorScheme::Light)));
         let mut scopes = Arena::default();
         let root_scope = ScopeId(scopes.insert_with(|key| Scope {
             parent: None,
@@ -435,6 +436,16 @@ impl VirtualDom {
     /// ([`use_app_state`](crate::use_app_state)).
     pub fn set_app_state(&mut self, b: &mut dyn Backend, state: crate::AppState) {
         if crate::lifecycle::set_app_state(state) {
+            self.schedule(b);
+        }
+    }
+
+    /// Tells the app whether the system is in light or dark mode
+    /// ([`use_color_scheme`](crate::use_color_scheme)). Can be called
+    /// before [`rebuild`](Self::rebuild), so the first render already has
+    /// the right colors.
+    pub fn set_color_scheme(&mut self, b: &mut dyn Backend, scheme: crate::ColorScheme) {
+        if crate::color_scheme::set(scheme) {
             self.schedule(b);
         }
     }
@@ -1811,6 +1822,7 @@ impl Drop for VirtualDom {
         drop(std::mem::take(&mut self.scopes));
         hooks::reset_contexts();
         hooks::set_window_signal(None);
+        crate::color_scheme::set_signal(None);
         crate::task::reset();
         crate::lifecycle::reset();
         reactive::reset();

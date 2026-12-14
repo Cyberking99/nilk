@@ -11,8 +11,11 @@
 //! ```
 //!
 //! Deep links: `nilkrouter://notes/1` opens the tabs, then note 1.
+//! `theme` picks light or dark colours from the system's mode.
 
 use nilk::prelude::*;
+
+pub mod theme;
 
 nilk::routes!();
 

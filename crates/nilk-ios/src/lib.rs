@@ -91,6 +91,7 @@ use objc2_ui_kit::{
     UIPanGestureRecognizer, UIReturnKeyType, UIScrollView,
     UIScrollViewContentInsetAdjustmentBehavior, UITapGestureRecognizer,
     UITextAutocapitalizationType, UITextBorderStyle, UITextField, UITextInputTraits,
+    UITraitCollection, UITraitEnvironment, UIUserInterfaceStyle,
 };
 
 /// Generates the C entry points for an app whose root component is `$app`
@@ -188,8 +189,8 @@ define_class!(
     /// split view).
     // SAFETY:
     // - UIViewController can be subclassed; we only override
-    //   `viewDidLayoutSubviews` and `didReceiveMemoryWarning`, calling
-    //   `super` first.
+    //   `viewDidLayoutSubviews`, `didReceiveMemoryWarning` and
+    //   `traitCollectionDidChange:`, calling `super` first.
     // - `NilkViewController` does not implement `Drop`.
     // - The class is main-thread-only, like UIViewController.
     #[unsafe(super(UIViewController))]
@@ -224,6 +225,18 @@ define_class!(
                 with_state("didReceiveMemoryWarning", |dom, b| dom.memory_warning(b));
             });
         }
+
+        // SAFETY: `traitCollectionDidChange:` takes a nullable
+        // `UITraitCollection` and returns void, matching this signature.
+        // Deprecated in iOS 17 for trait registration, but still called.
+        #[unsafe(method(traitCollectionDidChange:))]
+        fn trait_collection_did_change(&self, previous: Option<&UITraitCollection>) {
+            // SAFETY: UIKit requires overrides to call the superclass.
+            let () = unsafe { msg_send![super(self), traitCollectionDidChange: previous] };
+            nilk_core::ffi_guard("traitCollectionDidChange", (), || {
+                set_color_scheme(color_scheme_of(&self.traitCollection()));
+            });
+        }
     }
 );
 
@@ -254,6 +267,37 @@ fn window_metrics(view: &UIView) -> WindowMetrics {
             bottom: insets.bottom as f32,
         },
     }
+}
+
+/// Light or dark, from a trait collection.
+fn color_scheme_of(traits: &UITraitCollection) -> nilk_core::ColorScheme {
+    // SAFETY: read on the main thread, where UIKit hands out trait
+    // collections.
+    let style = unsafe { traits.userInterfaceStyle() };
+    if style == UIUserInterfaceStyle::Dark {
+        nilk_core::ColorScheme::Dark
+    } else {
+        nilk_core::ColorScheme::Light
+    }
+}
+
+/// Reports the system's light or dark mode now, or right after the
+/// current call into Rust if one is running.
+fn set_color_scheme(scheme: nilk_core::ColorScheme) {
+    let busy = STATE.with(|cell| cell.try_borrow_mut().is_err());
+    if busy {
+        DispatchQueue::main().exec_async(move || {
+            nilk_core::ffi_guard("set_color_scheme", (), || set_color_scheme(scheme));
+        });
+        return;
+    }
+    if STATE.with_borrow(Option::is_none) {
+        return;
+    }
+    with_state("traitCollectionDidChange", |dom, b| {
+        dom.set_color_scheme(b, scheme);
+        dom.flush(b);
+    });
 }
 
 /// Lays out for new window metrics now, or right after the current call
@@ -510,6 +554,7 @@ pub fn start(scene: *mut c_void, root: impl Into<Widget>) {
             scale: screen.scale() as f32,
             safe_area: EdgeInsets::ZERO,
         };
+        let scheme = color_scheme_of(&scene.traitCollection());
 
         STATE.with_borrow_mut(|s| {
             *s = Some(State {
@@ -526,6 +571,8 @@ pub fn start(scene: *mut c_void, root: impl Into<Widget>) {
         });
         with_state("nilk_start", |dom, b| {
             dom.set_window(b, first);
+            // Before the first render, so it has the right colors.
+            dom.set_color_scheme(b, scheme);
             if let Some(url) = LINK.with_borrow_mut(Option::take) {
                 dom.open_url(b, &url);
             }

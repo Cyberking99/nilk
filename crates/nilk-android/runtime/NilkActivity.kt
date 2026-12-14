@@ -98,6 +98,8 @@ class NilkActivity : Activity() {
         savedInstanceState?.getByteArray(STATE_KEY)?.let { saved ->
             rt { nativeRestoreState(saved) }
         }
+        // Before the first render, so it has the theme's colours.
+        rt { nativeColorScheme(night) }
         rt { nativeStart(this, m.widthPixels / m.density, m.heightPixels / m.density, m.density) }
         if (Build.VERSION.SDK_INT >= 34) {
             // Predictive back: the navigator that would pop follows the
@@ -315,6 +317,8 @@ class NilkActivity : Activity() {
             night = !night
             setSystemBarIcons()
             NilkView.applyTheme(findViewById(android.R.id.content))
+            val dark = night
+            rt { nativeColorScheme(dark) }
         }
         rt { nativeRemeasure() }
     }
@@ -445,6 +449,7 @@ class NilkActivity : Activity() {
     private external fun nativeFlush()
     private external fun nativeBack(): Boolean
     private external fun nativeOpenUrl(url: String)
+    private external fun nativeColorScheme(dark: Boolean)
     private external fun nativeStop()
     private external fun nativeAppState(state: Int)
     private external fun nativeMemoryWarning()

@@ -189,8 +189,41 @@ Differences from React Native:
 
 ## Dark mode
 
-Nilk doesn't give apps the system's light or dark setting yet. Its own
-defaults follow it on both platforms: screen backgrounds, headers, tab
-bars, text without a `color` and text fields. Colours you set stay as
-they are, so keep them in a context (see [State](/docs/state#context))
-so that switching them later is one change.
+`use_color_scheme()` returns `ColorScheme::Light` or `ColorScheme::Dark`,
+the system's setting. A component that reads it re-renders when the user
+switches modes, and the first render already has the right one, so no
+light frame flashes in dark mode. `pick` chooses between two values:
+
+```rust
+#[component]
+fn Card() -> Widget {
+    let scheme = use_color_scheme();
+    Container::new()
+        .color(scheme.pick(Colors::WHITE, Color::hex("#1C1C1E")))
+        .child(Text::new("Hello").style(TextStyle::new().color(scheme.pick(Colors::BLACK, Colors::WHITE))))
+        .into()
+}
+```
+
+Nilk's own defaults follow the system on both platforms: screen
+backgrounds, headers, tab bars, text without a `color` and text fields.
+Colours you set stay as they are. For more than a few, keep a light and
+a dark palette. Like `use_window`, `use_color_scheme` may be called
+anywhere, so a plain function can pick the palette, and every component
+that calls it re-renders on a switch:
+
+```rust
+#[derive(Clone, Copy)]
+struct Palette { background: Color, text: Color }
+
+const LIGHT: Palette = Palette { background: Colors::WHITE, text: Colors::BLACK };
+const DARK: Palette = Palette { background: Colors::BLACK, text: Colors::WHITE };
+
+fn palette() -> Palette {
+    use_color_scheme().pick(LIGHT, DARK)
+}
+```
+
+In tests, `TestApp::with_color_scheme(App::new(), ColorScheme::Dark)`
+starts in dark mode, and `app.set_color_scheme(..)` switches modes
+(see [Testing](/docs/testing)).
