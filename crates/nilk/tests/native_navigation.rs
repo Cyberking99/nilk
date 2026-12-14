@@ -345,6 +345,112 @@ fn a_tab_bar_insets_its_tabs() {
     assert!(app.frame(button).y < WINDOW.height - BAR_HEIGHT);
 }
 
+#[component]
+fn NotesInTabs() -> Widget {
+    ui! {
+        Tabs(children: [
+            Tab(title: "Notes", child: Notes()),
+            Tab(title: "B", child: Counter(name: "b")),
+        ])
+    }
+}
+
+fn screen_titled(app: &TestApp, title: &str) -> nilk::NodeId {
+    app.backend
+        .find(|k, _, p| {
+            k == NodeKind::Screen && p.get("title") == Some(&PropValue::Str(title.into()))
+        })
+        .unwrap_or_else(|| panic!("no screen {title:?}\n{}", app.tree()))
+}
+
+#[test]
+fn a_modal_in_a_tab_covers_the_tab_bar() {
+    let mut app = TestApp::new(NotesInTabs::new());
+    let window = nilk::Rect::new(0.0, 0.0, WINDOW.width, WINDOW.height);
+    let navigator = app.nth(NodeKind::Navigator, 0);
+    // The navigator sits above the tab bar.
+    assert_eq!(app.frame(navigator).height, WINDOW.height - BAR_HEIGHT);
+    app.press_button("new");
+    let edit = app.text_node("Edit 2");
+    let modal = screen_titled(&app, "Edit 2");
+    assert_eq!(
+        app.backend.prop(modal, "modal"),
+        Some(&PropValue::Bool(true))
+    );
+    // The modal covers the whole window, its content below its header.
+    assert_eq!(app.frame(modal), window, "{}", app.tree());
+    assert_eq!(app.frame(edit).y, BAR_HEIGHT, "{}", app.tree());
+    // A pushed screen stays inside the navigator.
+    app.press_button("save");
+    app.settle();
+    app.press_button("edit");
+    let pushed = screen_titled(&app, "Edit 1");
+    assert_eq!(app.frame(pushed).height, WINDOW.height - BAR_HEIGHT);
+}
+
+#[derive(Clone, PartialEq, Debug)]
+enum Sheet {
+    Home,
+    Form,
+    Details,
+}
+
+fn sheets(route: &Sheet) -> Widget {
+    let nav = use_navigator::<Sheet>();
+    match route {
+        Sheet::Home => ui! { Button(label: "open", on_pressed: move |_| nav.present(Sheet::Form)) },
+        Sheet::Form => ui! { Button(label: "more", on_pressed: move |_| nav.push(Sheet::Details)) },
+        Sheet::Details => ui! { Text("details") },
+    }
+}
+
+#[component]
+fn SheetTabs() -> Widget {
+    ui! {
+        Tabs(children: [
+            Tab(title: "A", child: Navigator(initial: Sheet::Home, builder: sheets)),
+        ])
+    }
+}
+
+#[test]
+fn a_screen_pushed_on_a_modal_covers_the_window_too() {
+    let mut app = TestApp::new(SheetTabs::new());
+    app.press_button("open");
+    app.press_button("more");
+    let window = nilk::Rect::new(0.0, 0.0, WINDOW.width, WINDOW.height);
+    let navigator = app.nth(NodeKind::Navigator, 0);
+    let screens = app.backend.children(navigator).to_vec();
+    assert_eq!(screens.len(), 3, "{}", app.tree());
+    assert_eq!(app.frame(screens[0]).height, WINDOW.height - BAR_HEIGHT);
+    assert_eq!(app.backend.prop(screens[0], "presented"), None);
+    // The modal and the screen pushed on it.
+    for &s in &screens[1..] {
+        assert_eq!(app.frame(s), window, "{}", app.tree());
+        assert_eq!(
+            app.backend.prop(s, "presented"),
+            Some(&PropValue::Bool(true))
+        );
+    }
+}
+
+#[test]
+fn a_modal_follows_the_window_size() {
+    let mut app = TestApp::new(NotesInTabs::new());
+    app.press_button("new");
+    let landscape = Size::new(WINDOW.height, WINDOW.width);
+    app.set_window(WindowMetrics {
+        size: landscape,
+        ..WindowMetrics::default()
+    });
+    assert_eq!(
+        app.frame(screen_titled(&app, "Edit 2")),
+        nilk::Rect::new(0.0, 0.0, landscape.width, landscape.height),
+        "{}",
+        app.tree()
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Deep links
 

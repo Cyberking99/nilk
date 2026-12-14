@@ -11,6 +11,7 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -138,6 +139,11 @@ class NilkScreen(context: Context) : NilkView(context) {
         set(v) { field = v; updateBar() }
     var modal = false
         set(v) { field = v; updateBar() }
+    /**
+     * A modal, or a screen above one: its navigator shows it over the
+     * whole window (a tab bar included). Set before it is inserted.
+     */
+    var presented = false
     /** Whether its header shows back: set by its navigator. */
     var canGoBack = false
         set(v) { field = v; updateBar() }
@@ -217,31 +223,86 @@ class NilkScreen(context: Context) : NilkView(context) {
  * end, modals from the bottom; the screen below stays (hidden), keeping
  * its views. A popped screen is removed by Rust before [setStack] says it
  * was a pop: it stays drawn while it slides out.
+ *
+ * Presented screens (a modal and those above it) go in an [overlay] over
+ * the whole window, not in the navigator, which may sit above a tab bar.
+ * Rust lays them out at the window's size, from (0, 0).
  */
 class NilkNavigator(context: Context) : NilkView(context) {
     private var stack: List<View> = emptyList()
-    /** Removed screens still drawn, until they have slid out. */
-    private val leaving = mutableSetOf<View>()
+    /** Removed screens still drawn, until they have slid out: by parent. */
+    private val leaving = mutableMapOf<View, ViewGroup>()
     private val animating = mutableSetOf<View>()
     /** A predictive back gesture is moving the top screen. */
     private var gesture = false
     private val ease = DecelerateInterpolator(2f)
+    /** Holds the presented screens, above the app's root view. */
+    private var overlay: NilkView? = null
+
+    private fun isPresented(v: View) = (v as? NilkScreen)?.presented == true
+
+    private fun overlay(): NilkView = overlay ?: NilkView(context).also {
+        overlay = it
+        it.visibility = if (isShown) VISIBLE else INVISIBLE
+        if (isAttachedToWindow) attachOverlay(it)
+    }
+
+    private fun attachOverlay(o: NilkView) {
+        // As big as the root view, and drawn over it.
+        (context as NilkActivity).addContentView(
+            o, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        overlay?.let { if (it.parent == null) attachOverlay(it) }
+    }
+
+    override fun onDetachedFromWindow() {
+        overlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        super.onDetachedFromWindow()
+    }
+
+    // Hidden with its tab: so are its presented screens.
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        overlay?.visibility = if (isVisible) VISIBLE else INVISIBLE
+    }
+
+    override fun addView(child: View, index: Int) {
+        if (!isPresented(child)) {
+            super.addView(child, index)
+            return
+        }
+        val o = overlay()
+        if (child.parent === o) o.removeView(child)
+        // Rust counts every screen; the presented ones come last.
+        o.addView(child, (index - childCount).coerceIn(0, o.childCount))
+    }
 
     override fun removeView(view: View) {
+        val parent = if (view.parent === overlay) overlay!! else this
         if (view === stack.lastOrNull()) {
-            startViewTransition(view)
-            leaving.add(view)
+            parent.startViewTransition(view)
+            leaving[view] = parent
             // Not slid out by a pop (a replace or a reset): gone now.
             post { if (view !in animating) finishLeaving(view) }
         }
-        super.removeView(view)
+        if (parent === this) super.removeView(view) else parent.removeView(view)
     }
 
     private fun finishLeaving(view: View) {
-        if (leaving.remove(view)) endViewTransition(view)
+        leaving.remove(view)?.endViewTransition(view)
         view.translationX = 0f
         view.translationY = 0f
     }
+
+    /**
+     * How far a modal slides: the window's height, for a presented one (a
+     * new overlay has no size yet).
+     */
+    private fun slide(v: View): Float = (if (isPresented(v)) rootView.height else height).toFloat()
 
     private fun isModal(v: View) = (v as? NilkScreen)?.modal == true
 
@@ -282,7 +343,7 @@ class NilkNavigator(context: Context) : NilkView(context) {
         }
         if (transition == NilkNav.PUSH) {
             if (isModal(top)) {
-                top.translationY = h
+                top.translationY = slide(top)
                 top.animate().translationY(0f).setInterpolator(ease).setDuration(NilkNav.DURATION_MS)
                     .withEndAction(done).start()
             } else {
@@ -293,7 +354,7 @@ class NilkNavigator(context: Context) : NilkView(context) {
             }
         } else {
             if (isModal(old)) {
-                old.animate().translationY(h).setInterpolator(ease).setDuration(NilkNav.DURATION_MS)
+                old.animate().translationY(slide(old)).setInterpolator(ease).setDuration(NilkNav.DURATION_MS)
                     .withEndAction(done).start()
             } else {
                 if (!moving) top.translationX = -w * 0.3f
@@ -324,7 +385,7 @@ class NilkNavigator(context: Context) : NilkView(context) {
         val below = below() ?: return
         val top = stack.last()
         if (isModal(top)) {
-            top.translationY = height * progress * 0.5f
+            top.translationY = slide(top) * progress * 0.5f
         } else {
             top.translationX = width * progress
             below.translationX = -width * 0.3f * (1 - progress)
