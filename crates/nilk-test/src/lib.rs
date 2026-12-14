@@ -42,7 +42,9 @@ pub fn measure_layout(layout: &TextLayout, max_width: Option<f32>) -> Size {
 
 /// [`measure_layout`] with the system text size at `scale`
 /// ([`use_text_scale`](nilk_core::use_text_scale)): font sizes are
-/// multiplied by it, as platforms draw them.
+/// multiplied by it, capped by each style's
+/// [`max_font_scale`](nilk_core::TextStyle::max_font_scale), as platforms
+/// draw them.
 pub fn measure_layout_at(layout: &TextLayout, max_width: Option<f32>, scale: f32) -> Size {
     // Each character with its advance.
     let chars: Vec<(char, f32)> = layout
@@ -50,12 +52,13 @@ pub fn measure_layout_at(layout: &TextLayout, max_width: Option<f32>, scale: f32
         .iter()
         .flat_map(|run| {
             let style = layout.run_style(run);
-            let advance = CHAR_WIDTH * style.font_size.unwrap_or(16.0) * scale / 16.0
+            let advance = CHAR_WIDTH * style.font_size.unwrap_or(16.0) * style.font_scale(scale)
+                / 16.0
                 + style.letter_spacing.unwrap_or(0.0);
             run.text.chars().map(move |c| (c, advance))
         })
         .collect();
-    let size = layout.style.font_size.unwrap_or(16.0) * scale;
+    let size = layout.style.font_size.unwrap_or(16.0) * layout.style.font_scale(scale);
     let line_height = match layout.style.height {
         Some(h) => size * h,
         None => LINE_HEIGHT * size / 16.0,

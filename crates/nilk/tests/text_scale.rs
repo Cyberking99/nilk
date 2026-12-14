@@ -136,3 +136,74 @@ fn the_docs_example_stacks_at_large_sizes() {
     let (tea, price) = (app.text_node("Tea"), app.text_node("$3"));
     assert!(app.frame(price).y > app.frame(tea).y, "{}", app.tree());
 }
+
+#[test]
+fn max_font_scale_caps_the_growth() {
+    // 5 characters at 16 px: 40 x 20 at 1.0.
+    let mut app = TestApp::with(|| {
+        ui! { Center(child: Text("Hello", style: TextStyle::new().max_font_scale(1.5))) }
+    });
+    app.set_text_scale(1.25);
+    assert_eq!(text_size(&app), Size::new(50, 25));
+    app.set_text_scale(3.0);
+    assert_eq!(text_size(&app), Size::new(60, 30));
+}
+
+#[test]
+fn max_font_scale_1_opts_out() {
+    let mut app = TestApp::with(|| {
+        ui! { Center(child: Text("Hello", style: TextStyle::new().max_font_scale(1.0))) }
+    });
+    app.set_text_scale(2.0);
+    assert_eq!(text_size(&app), Size::new(40, 20));
+}
+
+#[test]
+fn a_run_can_cap_itself() {
+    // "ab" at 1.0 is 16 px wide; at 2.0 the capped "b" stays 8 px.
+    let mut app = TestApp::with(|| {
+        let text = TextSpan::new().children([
+            TextSpan::new().text("a"),
+            TextSpan::new()
+                .text("b")
+                .style(TextStyle::new().max_font_scale(1.0)),
+        ]);
+        ui! { Center(child: Text::rich(text)) }
+    });
+    app.set_text_scale(2.0);
+    let node = app.nth(nilk::NodeKind::Text, 0);
+    assert_eq!(app.frame(node).width, 24.0);
+}
+
+#[test]
+fn the_react_native_style_takes_max_font_size_multiplier() {
+    let mut app = TestApp::with(|| {
+        let style = Style::new().max_font_size_multiplier(1.0);
+        ui! { Center(child: Text("Hello", style: style)) }
+    });
+    app.set_text_scale(2.0);
+    assert_eq!(text_size(&app), Size::new(40, 20));
+}
+
+#[test]
+fn font_scale_ignores_a_cap_that_is_not_a_positive_number() {
+    assert_eq!(TextStyle::new().font_scale(2.0), 2.0);
+    assert_eq!(TextStyle::new().max_font_scale(1.5).font_scale(2.0), 1.5);
+    assert_eq!(TextStyle::new().max_font_scale(1.5).font_scale(0.8), 0.8);
+    assert_eq!(TextStyle::new().max_font_scale(0.0).font_scale(2.0), 2.0);
+    assert_eq!(
+        TextStyle::new().max_font_scale(f32::NAN).font_scale(2.0),
+        2.0
+    );
+}
+
+#[test]
+fn the_docs_badge_example() {
+    let mut app = TestApp::with(|| {
+        ui! { Center(child: Text("3", style: TextStyle::new().font_size(12).max_font_scale(1.3))) }
+    });
+    app.set_text_scale(2.0);
+    let node = app.text_node("3");
+    // 12 px x 1.3 = 15.6 px: one character 7.8 px wide.
+    assert!((app.frame(node).width - 7.8).abs() < 0.01, "{}", app.tree());
+}

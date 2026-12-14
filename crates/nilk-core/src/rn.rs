@@ -204,6 +204,9 @@ pub struct Style {
     pub text_shadow_color: Option<Color>,
     pub text_shadow_offset: Option<Offset>,
     pub text_shadow_radius: Option<f32>,
+    /// The most the system text size may enlarge the text, as a multiple
+    /// of its size (React Native's `maxFontSizeMultiplier`).
+    pub max_font_size_multiplier: Option<f32>,
 }
 
 /// Padding or margin set per side, per axis or all round. The most
@@ -346,6 +349,9 @@ style_setters! {
     text_shadow_color: text_shadow_color = Color => |v| v;
     text_shadow_offset: text_shadow_offset = Offset => |v| v;
     text_shadow_radius: text_shadow_radius = impl IntoDp => IntoDp::into_dp;
+    /// The most the system text size may enlarge the text: `1.0` keeps it
+    /// at its size.
+    max_font_size_multiplier: max_font_size_multiplier = f32 => |v| v;
 }
 
 impl Style {
@@ -473,6 +479,7 @@ impl TextStyleSource for Style {
         style.decoration = self.text_decoration_line.or(style.decoration);
         style.decoration_color = self.text_decoration_color.or(style.decoration_color);
         style.decoration_style = self.text_decoration_style.or(style.decoration_style);
+        style.max_font_scale = self.max_font_size_multiplier.or(style.max_font_scale);
         if self.text_shadow_color.is_some()
             || self.text_shadow_offset.is_some()
             || self.text_shadow_radius.is_some()

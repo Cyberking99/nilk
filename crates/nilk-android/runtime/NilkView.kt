@@ -586,14 +586,14 @@ open class NilkView(context: Context) : ViewGroup(context) {
             val ctx = tv.context
             val base = Style(styles, 0, families[0])
             val size = base.size ?: DEFAULT_TEXT_SP
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, textPx(ctx, size, base.maxFontScale))
             val colors = defaultColors ?: newText(ctx).textColors.also { defaultColors = it }
             if (base.color != null) tv.setTextColor(base.color) else tv.setTextColor(colors)
             (tv as? NilkText)?.appColor = base.color != null
             tv.typeface = typeface(base)
             tv.letterSpacing = (base.letterSpacing ?: 0f) / size
             if (base.height != null && Build.VERSION.SDK_INT >= 28) {
-                tv.lineHeight = sp(ctx, base.height * size).roundToInt()
+                tv.lineHeight = textPx(ctx, base.height * size, base.maxFontScale).roundToInt()
             } else {
                 tv.setLineSpacing(0f, 1f)
             }
@@ -655,7 +655,8 @@ open class NilkView(context: Context) : ViewGroup(context) {
                     }
                     if (style.drawsDecoration) {
                         sb.setSpan(DecorSpan(style.decoration, style.decorationColor,
-                            style.decorationStyle, sp(ctx, style.size ?: DEFAULT_TEXT_SP)),
+                            style.decorationStyle,
+                            textPx(ctx, style.size ?: DEFAULT_TEXT_SP, style.maxFontScale)),
                             start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                 }
@@ -663,14 +664,15 @@ open class NilkView(context: Context) : ViewGroup(context) {
             }
         }
 
-        private const val STYLE_INTS = 15
+        private const val STYLE_INTS = 16
 
         /**
          * A text style decoded from ints: `[mask, color, size, weight,
          * italic, letter spacing, height, decoration, word spacing,
          * decoration color, decoration style, shadow color, shadow dx, dy,
-         * blur]`, where mask bit `1 << k` says field `k + 1` is set (bit 10:
-         * the whole shadow) and floats are their bits.
+         * blur, max font scale]`, where mask bit `1 << k` says field `k + 1`
+         * is set (bit 10: the whole shadow; bit 11: field 15) and floats are
+         * their bits.
          */
         private class Style(private val a: IntArray, index: Int, val family: String?) {
             private val o = index * STYLE_INTS
@@ -691,12 +693,24 @@ open class NilkView(context: Context) : ViewGroup(context) {
                     Float.fromBits(a[o + 14]))
             } else null
             val shadowColor = a[o + 11]
+            /** The most the system font scale enlarges this text. */
+            val maxFontScale: Float? = if (has(11)) Float.fromBits(a[o + 15]) else null
             /** Whether [NilkText] draws the decoration (the paint can't). */
             val drawsDecoration = decoration != 0 && (decorationColor != null || decorationStyle != 0)
         }
 
         private fun sp(ctx: Context, v: Float) =
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, ctx.resources.displayMetrics)
+
+        /**
+         * A font size (or a length that follows it) in px at the system font
+         * scale, at most [max] times its dp size (`TextStyle::max_font_scale`).
+         */
+        private fun textPx(ctx: Context, v: Float, max: Float?): Float {
+            val scaled = sp(ctx, v)
+            if (max == null || max.isNaN() || max <= 0f) return scaled
+            return minOf(scaled, v * ctx.resources.displayMetrics.density * max)
+        }
 
         /** A radius of 0 removes a shadow layer: a sharp shadow gets a tiny one. */
         private fun shadowRadius(ctx: Context, sh: FloatArray) = maxOf(0.01f, sp(ctx, sh[2]))
@@ -781,7 +795,7 @@ open class NilkView(context: Context) : ViewGroup(context) {
         /** The effective style of one run of rich text. */
         private class RunSpan(ctx: Context, s: Style) : MetricAffectingSpan() {
             private val size = s.size ?: DEFAULT_TEXT_SP
-            private val sizePx = sp(ctx, size)
+            private val sizePx = textPx(ctx, size, s.maxFontScale)
             private val typeface = weighted(s)
             private val letterSpacing = (s.letterSpacing ?: 0f) / size
             private val color = s.color

@@ -1089,6 +1089,7 @@ mod builtins {
         text_shadow_color: Color,
         text_shadow_offset: Offset,
         text_shadow_radius: f32,
+        max_font_size_multiplier: f32,
     });
     hot_builder!(SizedBox { width: f32, height: f32 } widgets: child single);
     hot_builder!(Center {} widgets: child single);
