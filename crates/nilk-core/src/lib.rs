@@ -10,6 +10,7 @@
 
 mod arena;
 mod backend;
+mod color_scheme;
 pub mod commands;
 pub mod debug;
 mod decoration;
@@ -39,6 +40,7 @@ mod vdom;
 mod widget;
 
 pub use backend::{Backend, EventKind, NodeId, NodeKind, PropValue, Transition};
+pub use color_scheme::{ColorScheme, use_color_scheme};
 pub use decoration::{
     Border, BorderSide, BoxDecoration, BoxShadow, BoxShape, Gradient, LinearGradient, Offset,
     RadialGradient, SweepGradient,

@@ -931,6 +931,24 @@ impl TestApp {
         app
     }
 
+    /// Like [`new`](Self::new), with the system in `scheme` from the
+    /// first render, as when the app starts in dark mode.
+    pub fn with_color_scheme(root: impl Into<Widget>, scheme: nilk_core::ColorScheme) -> Self {
+        let mut app = TestApp::unmounted(root);
+        app.run(|dom, b| {
+            dom.set_window(
+                b,
+                WindowMetrics {
+                    size: WINDOW,
+                    ..WindowMetrics::default()
+                },
+            );
+            dom.set_color_scheme(b, scheme);
+            dom.rebuild(b);
+        });
+        app
+    }
+
     /// Mounts `root` as an app opened with deep link `url`, like a platform
     /// does when a link starts the app.
     pub fn opened_with(root: impl Into<Widget>, url: &str) -> Self {
@@ -982,6 +1000,15 @@ impl TestApp {
     /// Reports the app going to or from the background, and flushes.
     pub fn set_app_state(&mut self, state: nilk_core::AppState) {
         self.run(|dom, b| dom.set_app_state(b, state));
+        self.flush();
+    }
+
+    /// Switches the system between light and dark mode
+    /// ([`use_color_scheme`](nilk_core::use_color_scheme)), and flushes.
+    /// To render in dark mode from the start, use
+    /// [`with_color_scheme`](Self::with_color_scheme).
+    pub fn set_color_scheme(&mut self, scheme: nilk_core::ColorScheme) {
+        self.run(|dom, b| dom.set_color_scheme(b, scheme));
         self.flush();
     }
 

@@ -98,8 +98,11 @@ fn Home() -> Widget {
 - `use_safe_area()` returns the insets covered by system UI: the status
   bar, the notch, the home indicator. The `SafeArea` widget applies them
   for you.
+- `use_color_scheme()` returns `ColorScheme::Light` or `ColorScheme::Dark`,
+  the system's mode. The component re-renders when the user switches (see
+  [Dark mode](/docs/styling#dark-mode)).
 
-Unlike other hooks, these two may be called anywhere, even conditionally.
+Unlike other hooks, these three may be called anywhere, even conditionally.
 
 ## Other hooks
 

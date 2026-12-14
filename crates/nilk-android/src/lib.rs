@@ -12,6 +12,7 @@
 //! | `NilkActivity.nativeHandleEvents()`          | [`handle_events`] |
 //! | `NilkActivity.nativeBack()`                  | [`back`]        |
 //! | `NilkActivity.nativeOpenUrl(url)`            | [`open_url`]    |
+//! | `NilkActivity.nativeColorScheme(dark)`       | [`color_scheme`] |
 //! | `NilkActivity.nativeStop()`                  | [`stop`]        |
 //! | `NilkActivity.nativeMeasured(...)`           | [`measured`]    |
 //! | `NilkEvents.nativeEvents(buffer, len, count, seq)` | [`on_events`] |
@@ -85,7 +86,7 @@ use jni::objects::{
     JValue,
 };
 use jni::signature::{Primitive, ReturnType};
-use jni::sys::{jfloat, jint, jlong};
+use jni::sys::{jboolean, jfloat, jint, jlong};
 use nilk_core::commands::CommandBuffer;
 use nilk_core::measure_cache::MeasureCache;
 use nilk_core::{
@@ -191,6 +192,17 @@ macro_rules! export_app {
             url: $crate::jni::objects::JString<'local>,
         ) {
             $crate::open_url(env, url);
+        }
+
+        // SAFETY: (no_mangle) unique JNI symbol; matches
+        // `nativeColorScheme(dark: Boolean)`.
+        #[unsafe(no_mangle)]
+        pub extern "system" fn Java_dev_nilk_NilkActivity_nativeColorScheme<'local>(
+            env: $crate::jni::JNIEnv<'local>,
+            _this: $crate::jni::objects::JObject<'local>,
+            dark: $crate::jni::sys::jboolean,
+        ) {
+            $crate::color_scheme(env, dark);
         }
 
         // SAFETY: (no_mangle) unique JNI symbol; matches `nativeStop()`.
@@ -454,6 +466,10 @@ thread_local! {
     static LINK: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The window's unsafe area (left, top, right, bottom in dp), for
     /// screens' headers and tab bars.
+    /// Whether the system is in dark mode, from `nativeColorScheme`;
+    /// kept for the next `nativeStart` too.
+    #[allow(clippy::missing_const_for_thread_local)]
+    static DARK: Cell<bool> = const { Cell::new(false) };
     #[allow(clippy::missing_const_for_thread_local)]
     static SAFE_AREA: Cell<[f32; 4]> = const { Cell::new([0.0; 4]) };
     /// The last `nativeResize` handled (threaded: Kotlin holds drawing
@@ -619,6 +635,7 @@ pub fn start(
         });
         with_state(&mut env, "nativeStart", |dom, b| {
             dom.set_window(b, metrics(width, height, density, [0.0; 4]));
+            dom.set_color_scheme(b, color_scheme_of(DARK.get()));
             if let Some(saved) = RESTORE.with_borrow_mut(Option::take) {
                 dom.restore_state(&saved);
             }
@@ -741,6 +758,33 @@ pub fn stop(mut env: JNIEnv<'_>) {
             };
             check(&mut env, reset, "NilkCommands.reset");
         }
+    });
+}
+
+fn color_scheme_of(dark: bool) -> nilk_core::ColorScheme {
+    if dark {
+        nilk_core::ColorScheme::Dark
+    } else {
+        nilk_core::ColorScheme::Light
+    }
+}
+
+/// Implementation of `NilkActivity.nativeColorScheme(dark)`: the system
+/// switched between light and dark mode. Also called before `nativeStart`,
+/// so the first render has the right colors.
+#[doc(hidden)]
+pub fn color_scheme(mut env: JNIEnv<'_>, dark: jboolean) {
+    nilk_core::ffi_guard("nativeColorScheme", (), || {
+        debug_assert_runtime_thread(&mut env);
+        let dark = dark != 0;
+        DARK.set(dark);
+        if STATE.with_borrow(Option::is_none) {
+            return;
+        }
+        with_state(&mut env, "nativeColorScheme", |dom, b| {
+            dom.set_color_scheme(b, color_scheme_of(dark));
+            dom.flush(b);
+        });
     });
 }
 
