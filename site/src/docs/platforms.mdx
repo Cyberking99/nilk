@@ -17,19 +17,22 @@ please [report them](https://github.com/Nilk-Framework/nilk/issues).
 
 ### How Nilk renders on Android
 
-Nilk does not draw your UI itself, and there is no web view or canvas.
+There is no web view, and the UI isn't rendered to one canvas: each
+native widget is a real Android `View` in the app's view hierarchy.
 Your app and the runtime are Rust: components render to a virtual tree,
 the tree is diffed, layout runs in Rust (Taffy), and the resulting
 operations — create this node, set this text, move this frame — cross
 into Kotlin over JNI. The Android backend (`nilk-android`) applies them
 to real Android views inside the app's one activity. Layout-only
 widgets such as `Padding` and `Row` create no view at all; native
-views simply receive their frames. Text is measured by the platform
-(`StaticLayout`), so what Rust lays out is what Android draws.
+views simply receive their frames. Text is measured with Android's own
+text layout, so what Rust lays out is what Android draws.
 
 Building the native tree out of the platform's own views is the point:
 an app gets Android's behaviour instead of a reimplementation of it.
-That includes accessibility (TalkBack sees real views with real labels),
+That includes accessibility (TalkBack reads the views' text; labels and
+roles for other widgets are coming in
+[#30](https://github.com/Nilk-Framework/nilk/issues/30)),
 the input method editor and soft keyboard for text fields, the user's
 font scale, and dark mode following the system setting.
 
@@ -37,8 +40,9 @@ Today those views come from `android.widget`: `TextView` for `Text`,
 `Button`, `EditText` for `TextField`, `ImageView` for `Image`,
 `ScrollView` for `ScrollView`, and `Toolbar` for a screen header,
 among others. Google has put `android.widget` in maintenance mode, so
-the backend is moving off it one widget at a time; the Rust API does
-not change as widgets move. Progress is tracked in
+the backend is moving off it one widget at a time; widgets that have
+moved are drawn by Nilk as plain `View`s, and the Rust API does not
+change as widgets move. Progress is tracked in
 [#183](https://github.com/Nilk-Framework/nilk/issues/183), and this
 section will be updated as widgets move.
 
