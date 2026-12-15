@@ -137,9 +137,23 @@ value_types!(
     ColorFilter,
     TextInputType,
     TextInputAction,
-    Style,
     InputDecoration,
 );
+
+/// A [`Style`], or an array of them merged left to right.
+impl HotArg for Style {
+    fn from_arg(lit: &Lit) -> Result<Self, EvalError> {
+        if let Lit::Expr(Expr::Array(items)) = lit {
+            return items.iter().try_fold(Style::new(), |acc, item| {
+                Ok(acc.merge(Style::from_arg(item)?))
+            });
+        }
+        eval(lit)?
+            .downcast::<Style>()
+            .map(|b| *b)
+            .map_err(|_| EvalError::Invalid("expected a Style".into()))
+    }
+}
 
 /// Any of the three gradients.
 impl HotArg for Gradient {
@@ -227,6 +241,12 @@ fn registry() -> &'static Registry {
     REGISTRY.get_or_init(|| {
         let mut r = Registry::default();
         register_types(&mut r);
+        r.types.insert(
+            TypeId::of::<Style>(),
+            ("Style", |a, b| {
+                a.downcast_ref::<Style>() == b.downcast_ref::<Style>()
+            }),
+        );
         consts! { r;
             Colors: TRANSPARENT, BLACK, WHITE, RED, PINK, PURPLE, INDIGO, BLUE, CYAN, TEAL,
                 GREEN, LIME, YELLOW, AMBER, ORANGE, BROWN, GREY;
@@ -443,6 +463,7 @@ fn registry() -> &'static Registry {
                 text_shadow_offset(v: Offset);
                 text_shadow_radius(v: f32);
                 max_font_size_multiplier(v: f32);
+                merge(v: Style);
             }
             TextShadow {
                 color(c: Color);
@@ -603,6 +624,26 @@ mod tests {
         assert_eq!(
             get::<Style>("Style::new().gap(4).font_weight(FontWeight::BOLD)"),
             Style::new().gap(4).font_weight(FontWeight::BOLD)
+        );
+        let merged = Lit::Expr(Expr::Method {
+            receiver: Box::new(v("Style::new().gap(4).padding(8)")),
+            name: "merge".into(),
+            args: vec![v("Style::new().padding_top(2).opacity(0.5)")],
+        });
+        assert_eq!(
+            *eval(&merged).unwrap().downcast::<Style>().unwrap(),
+            Style::new()
+                .gap(4)
+                .padding(8)
+                .merge(Style::new().padding_top(2).opacity(0.5))
+        );
+        let style_array = Lit::Expr(Expr::Array(vec![
+            v("Style::new().gap(4).padding(8)"),
+            v("Style::new().padding_top(2).opacity(0.5)"),
+        ]));
+        assert_eq!(
+            Style::from_arg(&style_array).unwrap(),
+            Style::new().gap(4).padding(8).padding_top(2).opacity(0.5)
         );
         let hex = Lit::Expr(Expr::Call {
             path: "Color::hex".into(),

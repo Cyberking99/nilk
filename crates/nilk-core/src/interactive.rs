@@ -259,7 +259,8 @@ impl TextField {
 
     /// The text's style: its `font_family`, `font_size`, `font_weight`,
     /// `font_style`, `color` and `letter_spacing`. Unset fields keep the
-    /// platform's. Takes a [`TextStyle`] or a React Native [`Style`](crate::Style).
+    /// platform's. Takes a [`TextStyle`], a React Native [`Style`](crate::Style),
+    /// or an array, slice, `Vec`, `Option` or tuple of them, merged left to right.
     ///
     /// `TextField::new().style(TextStyle::new().font_size(15).color(Colors::BLACK))`
     pub fn style(mut self, style: impl TextStyleSource) -> Self {

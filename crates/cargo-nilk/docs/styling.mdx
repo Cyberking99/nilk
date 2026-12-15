@@ -201,12 +201,24 @@ The properties a `Style` has:
 `MainAxisAlignment` and `CrossAxisAlignment`, so they take the same values.
 A `Style` can also be built with setters: `Style::new().padding(16).gap(12)`.
 
+Styles can be merged with `styles.card.merge(styles.active)` or passed as an
+array, slice, `Vec`, `Option`, or tuple (later entries override earlier ones):
+
+```rust
+rsx! {
+    <View style={[styles.card, styles.active]}>
+        <Text style={(styles.heading, muted.then_some(styles.muted))}>"Today"</Text>
+    </View>
+}
+```
+
 Hot reload updates a changed `StyleSheet!` in the running app, and every
 component keeps its state (see [Hot reload](/docs/hot-reload)).
 
 Differences from React Native:
 
-- An element takes one `Style`, not an array (`style={[a, b]}`).
+- Rust arrays are homogeneous, so mix a `Style` with an `Option<Style>` using
+  either `[Some(a), cond.then_some(b)]` or a tuple `(a, cond.then_some(b))`.
 - There are no percentages yet.
 - `shadow_*` draws on Android too (React Native draws it only on iOS),
   and `elevation` draws on iOS too.
