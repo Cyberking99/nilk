@@ -1,0 +1,25 @@
+[package]
+name = "nilk-toast"
+description = "Toasts (snackbars): short non-blocking messages with an optional action, for Nilk apps."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+keywords = ["mobile", "android", "ios", "nilk", "toast"]
+categories = ["gui"]
+readme = "README.md"
+
+[dependencies]
+nilk.workspace = true
+serde = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+nilk-test.workspace = true
+
+[package.metadata.nilk.plugin.android]
+class = "dev.nilk.plugins.toast.ToastPlugin"
+
+[package.metadata.nilk.plugin.ios]
+class = "NilkToastPlugin"

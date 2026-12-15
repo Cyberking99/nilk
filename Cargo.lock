@@ -2900,6 +2900,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nilk-toast"
+version = "0.0.14"
+dependencies = [
+ "nilk",
+ "nilk-test",
+ "serde",
+]
+
+[[package]]
 name = "nilk-todo"
 version = "0.0.14"
 dependencies = [
