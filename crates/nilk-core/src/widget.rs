@@ -513,6 +513,15 @@ impl VElement {
         self.props.retain(|(k, _)| *k != name);
         self.props.push((name, value));
     }
+
+    /// Sets `name` to `value`, or removes it (back to the native default)
+    /// when `value` is `None`.
+    pub(crate) fn set_or_remove(&mut self, name: &'static str, value: Option<PropValue>) {
+        self.props.retain(|(k, _)| *k != name);
+        if let Some(value) = value {
+            self.props.push((name, value));
+        }
+    }
 }
 
 macro_rules! into_widget {

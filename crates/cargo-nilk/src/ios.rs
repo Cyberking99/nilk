@@ -124,7 +124,14 @@ fn generate(project: &Project, runtime: &Path, out: &Path) -> Result<()> {
     let parts = crate::plugins::ios(&project.plugins, &ios.info, &sources)?;
     let bundle = app.ios_bundle_id();
     let url_types = url_types(&bundle, &app.url_schemes);
+    let faces = crate::fonts::scan(&project.assets_dir())?;
+    let app_fonts = app_fonts(&faces);
+    // Assets cargo-nilk makes (the font list), bundled as a `nilk` folder.
+    let generated = out.join("nilk");
+    std::fs::create_dir_all(&generated)?;
+    crate::fonts::write_manifest(&faces, out)?;
     let vars = [
+        ("app_fonts", app_fonts.as_str()),
         ("url_types", url_types.as_str()),
         ("frameworks", parts.frameworks.as_str()),
         ("packages", parts.packages.as_str()),
@@ -154,6 +161,22 @@ fn generate(project: &Project, runtime: &Path, out: &Path) -> Result<()> {
         files::write(&sources.join(file), std::fs::read(runtime.join(file))?)?;
     }
     files::sync_dir(&project.assets_dir(), &out.join("assets"))
+}
+
+/// Info.plist's `UIAppFonts`, which registers the app's font files (in
+/// the bundle's `assets` folder) at launch; empty without fonts.
+fn app_fonts(faces: &[crate::fonts::Face]) -> String {
+    if faces.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("        UIAppFonts:\n");
+    for f in faces {
+        out.push_str(&format!(
+            "          - \"{}\"\n",
+            files::quoted_str(&format!("assets/{}", f.path))
+        ));
+    }
+    out
 }
 
 /// Builds for the simulator, then installs and launches on the booted one.
@@ -275,6 +298,25 @@ fn parse_simulators(json: &str) -> Vec<SimulatorEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_fonts_lists_each_font_file_in_the_bundle() {
+        assert_eq!(app_fonts(&[]), "");
+        let face = |path: &str| crate::fonts::Face {
+            family: "Inter".into(),
+            weight: 400,
+            italic: false,
+            path: path.into(),
+            postscript_name: "Inter-Regular".into(),
+        };
+        assert_eq!(
+            app_fonts(&[
+                face("fonts/Inter-Regular.ttf"),
+                face("fonts/Inter-Bold.ttf")
+            ]),
+            "        UIAppFonts:\n          - \"assets/fonts/Inter-Regular.ttf\"\n          - \"assets/fonts/Inter-Bold.ttf\"\n"
+        );
+    }
 
     #[test]
     fn parses_simctl_json() {

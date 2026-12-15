@@ -17,6 +17,7 @@ mod config;
 mod docs;
 mod doctor;
 mod files;
+mod fonts;
 mod hot;
 mod ios;
 mod mcp;

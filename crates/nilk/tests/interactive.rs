@@ -225,6 +225,89 @@ fn a_value_the_app_changes_or_rejects_is_sent() {
 }
 
 #[test]
+fn a_field_takes_a_text_style_and_a_collapsed_decoration() {
+    let styled = Signal::new(true);
+    let mut app = TestApp::with(move || {
+        let field = TextField::new().decoration(
+            InputDecoration::collapsed("Add a note")
+                .hint_style(TextStyle::new().color(Color::new(0xFF5E5E5A))),
+        );
+        if styled() {
+            field
+                .style(
+                    TextStyle::new()
+                        .font_family("Inter")
+                        .font_size(15)
+                        .font_weight(FontWeight::W600)
+                        .font_style(FontStyle::Italic)
+                        .color(Color::new(0xFF111111))
+                        .letter_spacing(-0.5),
+                )
+                .into()
+        } else {
+            field.into()
+        }
+    });
+    let field = app.field(0);
+    let prop = |app: &TestApp, name| app.backend.prop(field, name).cloned();
+    assert_eq!(
+        prop(&app, "hint"),
+        Some(PropValue::Str("Add a note".into()))
+    );
+    assert_eq!(prop(&app, "hint_color"), Some(PropValue::Int(0xFF5E5E5A)));
+    assert_eq!(prop(&app, "collapsed"), Some(PropValue::Bool(true)));
+    assert_eq!(
+        prop(&app, "font_family"),
+        Some(PropValue::Str("Inter".into()))
+    );
+    assert_eq!(prop(&app, "font_size"), Some(PropValue::Float(15.0)));
+    assert_eq!(prop(&app, "font_weight"), Some(PropValue::Int(600)));
+    assert_eq!(prop(&app, "italic"), Some(PropValue::Bool(true)));
+    assert_eq!(prop(&app, "color"), Some(PropValue::Int(0xFF111111)));
+    assert_eq!(prop(&app, "letter_spacing"), Some(PropValue::Float(-0.5)));
+
+    // Without a style, the platform's font and color come back.
+    styled.set(false);
+    app.flush();
+    for name in [
+        "font_family",
+        "font_size",
+        "font_weight",
+        "italic",
+        "color",
+        "letter_spacing",
+    ] {
+        assert_eq!(prop(&app, name), None, "{name} is unset");
+    }
+    assert_eq!(prop(&app, "collapsed"), Some(PropValue::Bool(true)));
+}
+
+#[test]
+fn text_input_takes_a_style_and_a_placeholder_color() {
+    let app = TestApp::new(rsx! {
+        <TextInput
+            placeholder="Search"
+            placeholder_text_color={Color::new(0xFF5E5E5A)}
+            style={TextStyle::new().font_size(15)}
+        />
+    });
+    let field = app.field(0);
+    assert_eq!(
+        app.backend.prop(field, "hint"),
+        Some(&PropValue::Str("Search".into()))
+    );
+    assert_eq!(
+        app.backend.prop(field, "hint_color"),
+        Some(&PropValue::Int(0xFF5E5E5A))
+    );
+    assert_eq!(
+        app.backend.prop(field, "font_size"),
+        Some(&PropValue::Float(15.0))
+    );
+    assert_eq!(app.backend.prop(field, "collapsed"), None);
+}
+
+#[test]
 fn an_uncontrolled_field_keeps_its_text() {
     let seen = Signal::new(String::new());
     let mut app = TestApp::new(TextField::new().on_changed(move |s| seen.set(s)));

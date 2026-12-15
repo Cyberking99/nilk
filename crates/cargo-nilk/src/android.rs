@@ -378,11 +378,19 @@ fn url_scheme_filter(schemes: &[String]) -> String {
 fn generate(project: &Project, sdk: &Sdk, runtime: &Path, out: &Path) -> Result<()> {
     let app = &project.config.app;
     let assets = project.assets_dir();
-    let assets_kts = if assets.is_dir() {
-        format!("\"{}\"", files::kotlin_str(&assets.to_string_lossy()))
-    } else {
-        String::new()
-    };
+    // Assets cargo-nilk makes (the font list), beside the app's own.
+    let generated = out.join("generated-assets");
+    std::fs::create_dir_all(&generated)?;
+    crate::fonts::write_manifest(&crate::fonts::scan(&assets)?, &generated)?;
+    let mut asset_dirs = vec![generated];
+    if assets.is_dir() {
+        asset_dirs.insert(0, assets);
+    }
+    let assets_kts = asset_dirs
+        .iter()
+        .map(|d| format!("\"{}\"", files::kotlin_str(&d.to_string_lossy())))
+        .collect::<Vec<_>>()
+        .join(", ");
     let project_name = project.project_name();
     let min_sdk = project.config.android.min_sdk.to_string();
     let build_number = app.build.to_string();

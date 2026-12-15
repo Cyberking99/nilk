@@ -38,7 +38,11 @@ pub enum NodeKind {
     /// `obscure` (Bool), `keyboard` (Int, a
     /// [`TextInputType`](crate::TextInputType)), `action` (Int, a
     /// [`TextInputAction`](crate::TextInputAction)), `max_lines` (Int),
-    /// `enabled` (Bool). Reports `TextChanged` and `TextSubmitted`.
+    /// `enabled` (Bool), `hint_color` (Int, ARGB), `collapsed` (Bool: no
+    /// border, underline or padding), and the text's style: `font_family`
+    /// (Str), `font_size` (Float), `font_weight` (Int, 100-900), `italic`
+    /// (Bool), `color` (Int, ARGB), `letter_spacing` (Float). Reports
+    /// `TextChanged` and `TextSubmitted`.
     TextField,
     /// A scrolling container. Props: `axis` (Int: 0 horizontal, 1
     /// vertical). Its children are placed in its content (in content

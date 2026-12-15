@@ -724,66 +724,102 @@ fn wrap_alignment(a: MainAxisAlignment) -> WrapAlignment {
 /// `on_change_text`.
 ///
 /// `TextInput::new().value(name()).on_change_text(move |s| name.set(s)).placeholder("Name")`
-pub struct TextInput(TextField);
+pub struct TextInput {
+    field: TextField,
+    placeholder: Option<String>,
+    placeholder_color: Option<Color>,
+}
 
 impl TextInput {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        TextInput(TextField::new())
+        TextInput {
+            field: TextField::new(),
+            placeholder: None,
+            placeholder_color: None,
+        }
     }
 
     pub fn value(self, value: impl Into<String>) -> Self {
-        TextInput(self.0.value(value))
+        self.map(|f| f.value(value))
     }
 
     /// Called with the new text on every edit (`TextField::on_changed`).
     pub fn on_change_text<M>(self, handler: impl IntoEventHandler<String, M>) -> Self {
-        TextInput(self.0.on_changed(handler))
+        self.map(|f| f.on_changed(handler))
     }
 
     /// Called when the user submits from the keyboard (`on_submitted`).
     pub fn on_submit_editing<M>(self, handler: impl IntoEventHandler<String, M>) -> Self {
-        TextInput(self.0.on_submitted(handler))
+        self.map(|f| f.on_submitted(handler))
     }
 
     /// Shown while the field is empty (`hint_text`).
-    pub fn placeholder(self, text: impl Into<String>) -> Self {
-        TextInput(self.0.decoration(InputDecoration::new().hint_text(text)))
+    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
+        self.placeholder = Some(text.into());
+        self.decorate()
+    }
+
+    /// The text's font and color (`TextField::style`): a [`Style`]'s
+    /// `font_family`, `font_size`, `font_weight`, `font_style`, `color` and
+    /// `letter_spacing`, or a [`TextStyle`](crate::TextStyle).
+    pub fn style(self, style: impl TextStyleSource) -> Self {
+        self.map(|f| f.style(style))
+    }
+
+    /// The placeholder's color (`hint_style`'s color).
+    pub fn placeholder_text_color(mut self, color: Color) -> Self {
+        self.placeholder_color = Some(color);
+        self.decorate()
+    }
+
+    /// The field's decoration from the placeholder and its color.
+    fn decorate(mut self) -> Self {
+        let mut decoration = InputDecoration::new();
+        decoration.hint_text = self.placeholder.clone();
+        decoration.hint_style = self.placeholder_color.map(|c| TextStyle::new().color(c));
+        self.field = self.field.decoration(decoration);
+        self
+    }
+
+    fn map(mut self, f: impl FnOnce(TextField) -> TextField) -> Self {
+        self.field = f(self.field);
+        self
     }
 
     /// Hides the text, for passwords (`obscure_text`).
     pub fn secure_text_entry(self, secure: bool) -> Self {
-        TextInput(self.0.obscure_text(secure))
+        self.map(|f| f.obscure_text(secure))
     }
 
     pub fn keyboard_type(self, kind: TextInputType) -> Self {
-        TextInput(self.0.keyboard_type(kind))
+        self.map(|f| f.keyboard_type(kind))
     }
 
     /// The keyboard's action button (`text_input_action`).
     pub fn return_key_type(self, action: TextInputAction) -> Self {
-        TextInput(self.0.text_input_action(action))
+        self.map(|f| f.text_input_action(action))
     }
 
     /// Whether the text can be edited (`enabled`).
     pub fn editable(self, editable: bool) -> Self {
-        TextInput(self.0.enabled(editable))
+        self.map(|f| f.enabled(editable))
     }
 
     /// Lines shown before the field scrolls (`max_lines`; Android only).
     pub fn number_of_lines(self, lines: u32) -> Self {
-        TextInput(self.0.max_lines(lines))
+        self.map(|f| f.max_lines(lines))
     }
 
     /// Key for list diffing.
     pub fn key(self, key: impl fmt::Display) -> Self {
-        TextInput(self.0.key(key))
+        self.map(|f| f.key(key))
     }
 }
 
 impl From<TextInput> for Widget {
     fn from(t: TextInput) -> Widget {
-        t.0.into()
+        t.field.into()
     }
 }
 

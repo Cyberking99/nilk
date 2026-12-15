@@ -217,6 +217,7 @@ object NilkWidgets {
                 "action" -> view.setAction(if (unset) 0 else i.toInt())
                 "max_lines" -> view.setLineCount(if (unset) 1 else i.toInt())
                 "enabled" -> view.isEnabled = unset || b
+                else -> view.setStyle(name, unset, s, i, b)
             }
             is NilkImage -> when (name) {
                 "src" -> view.setSrc(if (unset) null else s)
@@ -401,6 +402,16 @@ class NilkField(ctx: Context) : EditText(ctx) {
     private var lineCount = 1
     /** The theme's underline, until the app gives the field a background. */
     private var themeBackground = background
+    private val themePadding = intArrayOf(paddingLeft, paddingTop, paddingRight, paddingBottom)
+    // The text's style (`TextField::style`); null: the theme's.
+    private var family: String? = null
+    private var weight = 400
+    private var italic = false
+    private var sizeSp: Float? = null
+    private var spacing: Float? = null
+    private var appColor: Int? = null
+    private var appHintColor: Int? = null
+    private var collapsed = false
 
     init {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, NilkView.DEFAULT_TEXT_SP)
@@ -423,8 +434,12 @@ class NilkField(ctx: Context) : EditText(ctx) {
 
     /** After a switch to or from dark mode: the theme's new colours. */
     fun themeChanged() {
-        NilkNav.themeColors(context, android.R.attr.editTextColor)?.let { setTextColor(it) }
-        NilkNav.themeColors(context, android.R.attr.textColorHint)?.let { setHintTextColor(it) }
+        if (appColor == null) {
+            NilkNav.themeColors(context, android.R.attr.editTextColor)?.let { setTextColor(it) }
+        }
+        if (appHintColor == null) {
+            NilkNav.themeColors(context, android.R.attr.textColorHint)?.let { setHintTextColor(it) }
+        }
         if (background === themeBackground) {
             themeBackground = NilkNav.themeDrawable(context, android.R.attr.editTextBackground)
             background = themeBackground
@@ -446,6 +461,52 @@ class NilkField(ctx: Context) : EditText(ctx) {
         setText(v)
         setSelection(min(max(end, 0), v.length))
         muted = false
+    }
+
+    /**
+     * A style prop: the text's font and color, the hint's color, and
+     * `collapsed` (no underline or padding). Floats arrive as their bits.
+     */
+    fun setStyle(name: String, unset: Boolean, s: String?, i: Long, b: Boolean) {
+        val float = if (unset) null else Double.fromBits(i).toFloat()
+        when (name) {
+            "font_family" -> { family = if (unset) null else s; applyFont() }
+            "font_weight" -> { weight = if (unset) 400 else i.toInt(); applyFont() }
+            "italic" -> { italic = !unset && b; applyFont() }
+            "font_size" -> { sizeSp = float; applyFont() }
+            "letter_spacing" -> { spacing = float; applyFont() }
+            "color" -> {
+                appColor = if (unset) null else i.toInt()
+                val c = appColor
+                if (c != null) setTextColor(c) else themeChanged()
+            }
+            "hint_color" -> {
+                appHintColor = if (unset) null else i.toInt()
+                val c = appHintColor
+                if (c != null) setHintTextColor(c) else themeChanged()
+            }
+            "collapsed" -> setCollapsed(!unset && b)
+        }
+    }
+
+    private fun applyFont() {
+        val size = sizeSp ?: NilkView.DEFAULT_TEXT_SP
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+        letterSpacing = (spacing ?: 0f) / size
+        typeface = NilkView.font(context, family, weight, italic)
+    }
+
+    private fun setCollapsed(on: Boolean) {
+        if (on == collapsed) return
+        collapsed = on
+        if (on) {
+            background = null
+            setPadding(0, 0, 0, 0)
+        } else {
+            themeBackground = NilkNav.themeDrawable(context, android.R.attr.editTextBackground)
+            background = themeBackground
+            setPadding(themePadding[0], themePadding[1], themePadding[2], themePadding[3])
+        }
     }
 
     fun setObscure(on: Boolean) { obscure = on; applyInputType() }
@@ -495,8 +556,8 @@ class NilkField(ctx: Context) : EditText(ctx) {
         // Sets single-line mode and the password transformation from the
         // type (and moves the cursor to the start).
         inputType = t
-        // Password types switch to a monospace font.
-        typeface = Typeface.DEFAULT
+        // Password types switch to a monospace font: back to the field's.
+        typeface = NilkView.font(context, family, weight, italic)
         if (start >= 0) setSelection(min(start, length()), min(end, length()))
         muted = false
     }

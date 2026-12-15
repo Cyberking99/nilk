@@ -72,8 +72,8 @@ use objc2::{
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
 use objc2_foundation::{
-    NSArray, NSMutableAttributedString, NSNotification, NSNotificationCenter, NSNumber, NSRange,
-    NSString,
+    NSArray, NSAttributedString, NSDictionary, NSMutableAttributedString, NSNotification,
+    NSNotificationCenter, NSNumber, NSRange, NSString,
 };
 use objc2_quartz_core::{
     CACornerMask, CAGradientLayer, CALayer, CAShapeLayer, CATransform3D, kCAGradientLayerConic,
@@ -382,9 +382,7 @@ fn set_text_scale(scale: f32) {
                         set_font(&title, FONT_SIZE);
                     }
                 }
-                NativeView::Field(field) => {
-                    field.setFont(Some(&UIFont::systemFontOfSize(scaled(FONT_SIZE))));
-                }
+                NativeView::Field(field, style) => style.apply(field),
                 _ => {}
             }
         }
@@ -478,7 +476,8 @@ enum NativeView {
         target: Option<Retained<PressTarget>>,
     },
     Image(ImageNode),
-    Field(Retained<UITextField>),
+    /// A text field and the style its text and hint are drawn in.
+    Field(Retained<UITextField>, Box<FieldStyle>),
     /// Children go in `content`, which is as large as the content size.
     Scroll {
         scroll: Retained<UIScrollView>,
@@ -501,6 +500,63 @@ enum NativeView {
     },
 }
 
+/// What `TextField::style` and its decoration set, kept to rebuild the
+/// field's font when one part changes (or the Dynamic Type size does).
+#[derive(Default)]
+struct FieldStyle {
+    style: TextStyle,
+    hint: Option<String>,
+    hint_color: Option<Color>,
+}
+
+impl FieldStyle {
+    /// Draws `field`'s text and hint in this style.
+    fn apply(&self, field: &UITextField) {
+        let font = ui_font(&self.style);
+        let color = match self.style.color {
+            Some(c) => ui_color(c),
+            None => UIColor::labelColor(),
+        };
+        let kern = NSNumber::numberWithDouble(f64::from(self.style.letter_spacing.unwrap_or(0.0)));
+        // SAFETY: reading UIKit's constant attribute names (immutable
+        // extern statics); each value has the type its attribute expects.
+        let attributes = unsafe {
+            NSDictionary::<NSString, AnyObject>::from_slices(
+                &[
+                    NSFontAttributeName,
+                    NSForegroundColorAttributeName,
+                    NSKernAttributeName,
+                ],
+                &[font.as_ref(), color.as_ref(), kern.as_ref()],
+            )
+        };
+        // SAFETY: the keys are attribute names, the values their types.
+        unsafe { field.setDefaultTextAttributes(&attributes) };
+        match (&self.hint, self.hint_color) {
+            (Some(hint), Some(c)) => {
+                let color = ui_color(c);
+                // SAFETY: as above.
+                let attributes = unsafe {
+                    NSDictionary::<NSString, AnyObject>::from_slices(
+                        &[NSFontAttributeName, NSForegroundColorAttributeName],
+                        &[font.as_ref(), color.as_ref()],
+                    )
+                };
+                // SAFETY: as above.
+                let placeholder = unsafe {
+                    NSAttributedString::initWithString_attributes(
+                        NSAttributedString::alloc(),
+                        &NSString::from_str(hint),
+                        Some(&attributes),
+                    )
+                };
+                field.setAttributedPlaceholder(Some(&placeholder));
+            }
+            (hint, _) => field.setPlaceholder(hint.as_deref().map(NSString::from_str).as_deref()),
+        }
+    }
+}
+
 /// A node's [`EventTarget`] (UIKit doesn't retain targets or delegates)
 /// and the gesture recognizers it serves.
 struct Target {
@@ -515,7 +571,7 @@ impl NativeView {
             NativeView::Label(v) => v,
             NativeView::Button { button, .. } => button,
             NativeView::Image(i) => &i.view,
-            NativeView::Field(f) => f,
+            NativeView::Field(f, _) => f,
             NativeView::Scroll { scroll, .. } => scroll,
             NativeView::Navigator { view, .. }
             | NativeView::Screen { view, .. }
@@ -556,6 +612,19 @@ thread_local! {
     /// The Dynamic Type text size, as a multiple of the default: every
     /// font size is multiplied by it.
     static TEXT_SCALE: Cell<f64> = const { Cell::new(1.0) };
+    /// The app's own fonts, from the bundle's `nilk/fonts.tsv` (written
+    /// by `cargo nilk`; Info.plist's `UIAppFonts` registers the files).
+    static APP_FONTS: Vec<nilk_core::fonts::FontFace> = app_fonts();
+}
+
+fn app_fonts() -> Vec<nilk_core::fonts::FontFace> {
+    let manifest = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join(nilk_core::fonts::MANIFEST)));
+    manifest
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|text| nilk_core::fonts::parse_manifest(&text))
+        .unwrap_or_default()
 }
 
 /// `size` (a font size) at the Dynamic Type text size.
@@ -1349,15 +1418,34 @@ fn ui_font(style: &TextStyle) -> Retained<UIFont> {
     if style.font_style == Some(FontStyle::Italic) {
         traits |= UIFontDescriptorSymbolicTraits::TraitItalic;
     }
-    let font = match &style.font_family {
-        Some(family) => {
+    let app_face = style.font_family.as_deref().and_then(|family| {
+        let italic = style.font_style == Some(FontStyle::Italic);
+        APP_FONTS.with(|faces| {
+            nilk_core::fonts::closest(faces, family, weight, italic).map(|f| {
+                // UIKit slants or bolds what the face lacks (below).
+                if italic && !f.italic {
+                    traits |= UIFontDescriptorSymbolicTraits::TraitItalic;
+                } else {
+                    traits.remove(UIFontDescriptorSymbolicTraits::TraitItalic);
+                }
+                if weight >= f.weight + 200 {
+                    traits |= UIFontDescriptorSymbolicTraits::TraitBold;
+                }
+                f.postscript_name.clone()
+            })
+        })
+    });
+    let font = match (&style.font_family, app_face) {
+        (_, Some(name)) => UIFont::fontWithName_size(&NSString::from_str(&name), size)
+            .unwrap_or_else(|| UIFont::systemFontOfSize(size)),
+        (Some(family), None) => {
             if bold {
                 traits |= UIFontDescriptorSymbolicTraits::TraitBold;
             }
             UIFont::fontWithName_size(&NSString::from_str(family), size)
                 .unwrap_or_else(|| UIFont::systemFontOfSize(size))
         }
-        None => {
+        (None, None) => {
             // SAFETY: reading UIKit's constant weight values (immutable
             // extern statics).
             let w = unsafe {
@@ -1601,7 +1689,7 @@ impl Backend for IosBackend<'_> {
                     )
                 };
                 field.setDelegate(Some(ProtocolObject::from_ref(&*target)));
-                NativeView::Field(field)
+                NativeView::Field(field, Box::default())
             }
             NodeKind::ScrollView => {
                 let scroll = UIScrollView::new(self.mtm);
@@ -1663,6 +1751,15 @@ impl Backend for IosBackend<'_> {
             _ => default,
         };
         let on = !matches!(value, PropValue::Bool(false));
+        let on_true = matches!(value, PropValue::Bool(true));
+        let float_of = |v: &PropValue| match v {
+            PropValue::Float(f) => Some(*f as f32),
+            _ => None,
+        };
+        let color_of = |v: &PropValue| match v {
+            PropValue::Int(c) => Some(Color(*c as u32)),
+            _ => None,
+        };
         if name == "hidden" {
             // Hidden views keep their frame and get no touches.
             self.view(node)
@@ -1704,7 +1801,7 @@ impl Backend for IosBackend<'_> {
                 }
                 return;
             }
-            Some(NativeView::Field(field)) => {
+            Some(NativeView::Field(field, style)) => {
                 match name {
                     "value" => {
                         let v = str_of(value).unwrap_or_default();
@@ -1714,8 +1811,37 @@ impl Backend for IosBackend<'_> {
                             field.setText(Some(&NSString::from_str(&v)));
                         }
                     }
-                    "hint" => field
-                        .setPlaceholder(str_of(value).map(|h| NSString::from_str(&h)).as_deref()),
+                    "hint" => {
+                        style.hint = str_of(value);
+                        style.apply(field);
+                    }
+                    "hint_color" => {
+                        style.hint_color = color_of(value);
+                        style.apply(field);
+                    }
+                    "collapsed" => field.setBorderStyle(if on_true {
+                        UITextBorderStyle::None
+                    } else {
+                        UITextBorderStyle::RoundedRect
+                    }),
+                    "font_family" | "font_size" | "font_weight" | "italic" | "color"
+                    | "letter_spacing" => {
+                        let s = &mut style.style;
+                        match name {
+                            "font_family" => s.font_family = str_of(value),
+                            "font_size" => s.font_size = float_of(value),
+                            "font_weight" => {
+                                s.font_weight = match value {
+                                    PropValue::Int(w) => Some(FontWeight(*w as u16)),
+                                    _ => None,
+                                }
+                            }
+                            "italic" => s.font_style = on_true.then_some(FontStyle::Italic),
+                            "color" => s.color = color_of(value),
+                            _ => s.letter_spacing = float_of(value),
+                        }
+                        style.apply(field);
+                    }
                     "obscure" => field.setSecureTextEntry(matches!(value, PropValue::Bool(true))),
                     "keyboard" => {
                         let kind = int_of(value, 0);
@@ -2006,7 +2132,7 @@ impl Backend for IosBackend<'_> {
                 view.removeGestureRecognizer(r);
             }
             match self.node(node) {
-                NativeView::Field(field) => {
+                NativeView::Field(field, _) => {
                     field.setDelegate(None);
                     // SAFETY: `None` removes all of the target's actions.
                     unsafe {

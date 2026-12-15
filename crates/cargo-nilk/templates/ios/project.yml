@@ -19,6 +19,10 @@ targets:
       - path: assets
         type: folder
         buildPhase: resources
+      # What cargo-nilk generates for the runtime (nilk/fonts.tsv).
+      - path: nilk
+        type: folder
+        buildPhase: resources
     dependencies:
       # The Rust static library and its header, built by cargo-nilk.
       - framework: Frameworks/NilkFFI.xcframework
@@ -41,7 +45,8 @@ targets:
         CFBundleDisplayName: "{{app_name}}"
         UILaunchScreen: {}
         # The app's plugins' entries.
-{{info}}        # The app's URL schemes (deep links).
+{{info}}        # The app's font files, from assets/.
+{{app_fonts}}        # The app's URL schemes (deep links).
 {{url_types}}        UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:
