@@ -766,6 +766,9 @@ impl Text {
     /// [`TextStyle`](crate::TextStyle), a React Native-style [`Style`](crate::Style)
     /// (whose text properties apply), or an array, slice, `Vec`, `Option` or
     /// tuple of them, merged left to right.
+    ///
+    /// Calling `style` more than once merges into the existing style: earlier
+    /// fields stay wherever the later style leaves them unset.
     pub fn style(mut self, style: impl crate::rn::TextStyleSource) -> Self {
         style.apply_to(self.layout());
         self

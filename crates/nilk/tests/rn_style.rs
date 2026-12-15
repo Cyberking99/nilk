@@ -950,3 +950,68 @@ fn shorthand_merge_follows_css_order_unlike_react_native() {
             .children([Text::new("x")])),
     );
 }
+
+#[test]
+fn chained_style_calls_combine_on_text_and_fields() {
+    // Calling `.style()` twice on `Text` merges instead of replacing: fields
+    // set by the first call stay wherever the second leaves them unset.
+    assert_eq!(
+        ops(Text::new("hi")
+            .style(TextStyle::new().font_size(20).color(Colors::BLUE))
+            .style(
+                TextStyle::new()
+                    .color(Colors::RED)
+                    .font_weight(FontWeight::BOLD)
+            )),
+        ops(Text::new("hi").style(
+            TextStyle::new()
+                .font_size(20)
+                .color(Colors::RED)
+                .font_weight(FontWeight::BOLD)
+        )),
+    );
+    // `line_height` in a second `.style()` resolves against the earlier `font_size`.
+    assert_eq!(
+        ops(Text::new("hi")
+            .style(TextStyle::new().font_size(20))
+            .style(Style::new().line_height(30).color(Colors::GREEN))),
+        ops(Text::new("hi").style(
+            TextStyle::new()
+                .font_size(20)
+                .height(1.5)
+                .color(Colors::GREEN)
+        )),
+    );
+
+    // `TextField` and `TextInput` combine chained `.style()` calls the same way.
+    assert_eq!(
+        ops(TextField::new()
+            .value("abc")
+            .style(TextStyle::new().font_size(18).color(Colors::BLACK))
+            .style(
+                TextStyle::new()
+                    .color(Colors::BLUE)
+                    .font_weight(FontWeight::BOLD)
+            )),
+        ops(TextField::new().value("abc").style(
+            TextStyle::new()
+                .font_size(18)
+                .color(Colors::BLUE)
+                .font_weight(FontWeight::BOLD)
+        )),
+    );
+    let (mut chained_ops, chained_tree) = ops(TextInput::new()
+        .value("abc")
+        .style(Style::new().font_size(18).letter_spacing(1))
+        .style(Style::new().color(Colors::RED)));
+    let (mut combined_ops, combined_tree) = ops(TextInput::new().value("abc").style(
+        Style::new()
+            .font_size(18)
+            .letter_spacing(1)
+            .color(Colors::RED),
+    ));
+    chained_ops.sort();
+    combined_ops.sort();
+    assert_eq!(chained_ops, combined_ops);
+    assert_eq!(chained_tree, combined_tree);
+}
