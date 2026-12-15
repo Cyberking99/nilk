@@ -2690,6 +2690,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nilk-local-auth"
+version = "0.0.14"
+dependencies = [
+ "nilk",
+ "nilk-test",
+ "serde",
+]
+
+[[package]]
 name = "nilk-login"
 version = "0.0.14"
 dependencies = [
@@ -2780,6 +2789,7 @@ dependencies = [
  "nilk-http",
  "nilk-image-picker",
  "nilk-ios",
+ "nilk-local-auth",
  "nilk-notifications",
  "nilk-permissions",
  "nilk-secure-storage",

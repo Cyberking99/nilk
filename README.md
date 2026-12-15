@@ -226,6 +226,7 @@ First-party plugins (in `plugins/`; `examples/plugins` uses them all):
 | `nilk-share` | The system share sheet, for text and links |
 | `nilk-permissions` | Check and request the camera, microphone, photos, location, notifications |
 | `nilk-secure-storage` | Secrets: encrypted with an Android Keystore key, or in the iOS Keychain |
+| `nilk-local-auth` | Fingerprint, Face ID or the device PIN: strong biometrics on Android, LocalAuthentication on iOS |
 | `nilk-image-picker` | Pick photos or take one with the camera, as upright, scaled JPEGs |
 | `nilk-notifications` | Local notifications, now or scheduled, and their taps |
 

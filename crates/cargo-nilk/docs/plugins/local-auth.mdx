@@ -1,0 +1,102 @@
+# Local auth
+
+`nilk-local-auth` checks that the person holding the phone is its owner:
+with a fingerprint, their face, or the device PIN, pattern or passcode. Use
+it before showing a balance, approving a payment or revealing a key.
+
+```toml
+[dependencies]
+nilk-local-auth = "0.0.14"
+```
+
+```rust
+use nilk_local_auth::Prompt;
+
+fn confirm_transfer(amount: String) {
+    let prompt = Prompt::new("Confirm transfer")
+        .subtitle(format!("Send ₦{amount} to Ada Okafor"))
+        .allow_device_credential(true);
+    spawn_then(nilk_local_auth::authenticate(prompt), move |r| match r {
+        Ok(()) => send(),
+        Err(e) if e.is(nilk_local_auth::CANCELLED) => {}
+        Err(e) => show_error(e),
+    });
+}
+```
+
+## What the device can do
+
+`capabilities()` asks without showing anything, so an app can hide an
+"Unlock with Face ID" switch on a phone that can't:
+
+```rust
+let caps = nilk_local_auth::capabilities().await?;
+// caps.biometrics: [Fingerprint, Face, Iris], the sensors the device has
+// caps.enrolled: a biometric is set up and can be used now
+// caps.device_credential: a PIN, pattern, password or passcode is set
+if caps.can_authenticate(&prompt) { /* show the switch */ }
+```
+
+## The prompt
+
+| | |
+|---|---|
+| `Prompt::new(title)` | Biometrics only. On iOS, the system shows its own title ("Face ID") and `title` is the reason under it. |
+| `.subtitle(text)` | What the user is confirming. On iOS, it replaces `title` as the reason. |
+| `.allow_device_credential(true)` | Accept the PIN, pattern, password or passcode too. It's the only way through on phones without enrolled biometrics. |
+| `.cancel_label(text)` | The cancel button ("Cancel"). On Android with the device credential allowed, the system shows its own. |
+
+A wrong finger or face doesn't end the prompt: the user can try again until
+the system gives up.
+
+## Errors
+
+| Code | When |
+|---|---|
+| `CANCELLED` | The user dismissed it, or the system did (the app left the screen). |
+| `NOT_ENROLLED` | No fingerprint or face is set up (or, with the device credential allowed, no PIN either). |
+| `UNAVAILABLE` | No usable sensor, and no device credential allowed. |
+| `LOCKOUT` | Too many tries: biometrics are off for a while. The device credential may still work. |
+| `LOCKOUT_PERMANENT` | Too many tries: off until the user unlocks the phone with their PIN (Android). |
+| `FAILED` | The attempt ended without a match (a timeout, a sensor error). |
+| `BUSY` | A prompt is already showing. |
+
+## Platforms
+
+- **Android** uses the system's biometric prompt (Android 9+), with
+  *strong* (class 3) biometrics only. Face unlock that only uses the front
+  camera is weak and doesn't count, so on many phones only the fingerprint
+  shows. With the device credential allowed, the prompt offers it on
+  Android 10+. Android 9's prompt can't: there it's the fingerprint only
+  when one is enrolled, and the system's "confirm your PIN" screen when not
+  (as on Android 7 and 8, which have no biometric prompt). The
+  `USE_BIOMETRIC` permission is added for you; it's granted at install.
+- **iOS** uses Face ID, Touch ID or Optic ID, and the passcode when allowed.
+  The app needs `NSFaceIDUsageDescription` in its Info.plist. The plugin
+  adds a generic one ("Confirms it's you"); set your own:
+
+  ```toml
+  [ios]
+  info = { NSFaceIDUsageDescription = "Confirms transfers and shows your balance" }
+  ```
+
+## It gates the UI, not secrets
+
+A successful `authenticate` only tells the app that it happened. A modified
+app can skip the check, so use it to gate screens, not to protect data.
+Secrets that should only unlock after a biometric check need a key bound
+to it in the Keystore or Keychain. That's planned as a follow-up.
+
+## Testing
+
+On the mock backend, answer `nilk.local_auth` calls with the outcome a test
+needs:
+
+```rust
+let native = nilk_test::MockPlatform::install();
+native.on("nilk.local_auth", "authenticate", |_: serde::de::IgnoredAny| {
+    Err::<(), _>(PluginError::new(nilk_local_auth::LOCKOUT, "too many tries"))
+});
+```
+
+- Channel `nilk.local_auth`: `capabilities` and `authenticate`.

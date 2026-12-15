@@ -28,6 +28,8 @@ pub fn App() -> Widget {
     let link = use_signal(|| None::<Result<bool, String>>);
     let permission = use_signal(|| None::<Result<String, String>>);
     let secret = use_signal(|| None::<Result<String, String>>);
+    let auth = use_resource((), |()| nilk_local_auth::capabilities());
+    let unlocked = use_signal(|| None::<Result<(), String>>);
     let photo = use_signal(|| None::<Result<String, String>>);
     // Shows what the picker or the camera gave back.
     let show_photos = move |r: Result<Vec<nilk_image_picker::Image>, nilk::plugin::PluginError>| {
@@ -118,6 +120,18 @@ pub fn App() -> Widget {
     );
     let permission_text = format!("Permissions: {}", show(permission.get(), |s| s));
     let secret_text = format!("Secret: {}", show(secret.get(), |s| s));
+    let auth_text = format!(
+        "Local auth: {} / {}",
+        match auth.state() {
+            ResourceState::Loading => "…".to_string(),
+            ResourceState::Ready(c) => format!(
+                "{:?}, enrolled {}, PIN {}",
+                c.biometrics, c.enrolled, c.device_credential
+            ),
+            ResourceState::Failed(e) => format!("error: {e}"),
+        },
+        show(unlocked.get(), |()| "unlocked".into()),
+    );
     let photo_text = format!("Photos: {}", show(photo.get(), |s| s));
     let notified_text = format!("Notification: {}", show(notified.get(), |s| s));
 
@@ -189,6 +203,15 @@ pub fn App() -> Widget {
                         ))
                     },
                 );
+            }),
+            Text(auth_text),
+            Button(label: "Unlock", on_pressed: move |_| {
+                let prompt = nilk_local_auth::Prompt::new("Unlock the demo")
+                    .subtitle("Shows how Nilk checks it's you")
+                    .allow_device_credential(true);
+                spawn_then(nilk_local_auth::authenticate(prompt), move |r| {
+                    unlocked.set(Some(r.map_err(|e| e.to_string())))
+                });
             }),
             Text(photo_text),
             Row(spacing: 8, children: [
