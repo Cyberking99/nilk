@@ -25,9 +25,12 @@ pub fn can_sign_in(email: &str, password: &str) -> bool {
     !email.is_empty() && email_error(email).is_none() && password.chars().count() >= MIN_PASSWORD
 }
 
-fn card() -> BoxDecoration {
+/// The card, in light or dark mode. The fields on it take their text and
+/// hint colors from the system theme, so the card follows the system's mode
+/// too, or typed text would be white on white in dark mode (#205).
+pub fn card_for(scheme: ColorScheme) -> BoxDecoration {
     BoxDecoration::new()
-        .color(Colors::WHITE)
+        .color(scheme.pick(Colors::WHITE, Color::new(0xFF2C_2C2E)))
         .border_radius(BorderRadius::circular(16))
         .box_shadow([BoxShadow::new()
             .color(Color::new(0x2200_0000))
@@ -35,9 +38,18 @@ fn card() -> BoxDecoration {
             .blur_radius(12)])
 }
 
+fn card() -> BoxDecoration {
+    card_for(use_color_scheme())
+}
+
+/// Behind the card, under the title, which also takes the theme's color.
 fn background() -> BoxDecoration {
+    let colors = use_color_scheme().pick(
+        [Color::new(0xFFE8_EAF6), Color::new(0xFFF3_E5F5)],
+        [Color::new(0xFF1A_1B2E), Color::new(0xFF25_1A2B)],
+    );
     BoxDecoration::new().gradient(
-        LinearGradient::new([Color::new(0xFFE8_EAF6), Color::new(0xFFF3_E5F5)])
+        LinearGradient::new(colors)
             .begin(Alignment::TOP_CENTER)
             .end(Alignment::BOTTOM_CENTER),
     )
@@ -59,8 +71,9 @@ fn error() -> TextStyle {
 }
 
 fn link() -> TextStyle {
+    // Indigo 200 on the dark card: indigo itself is too dark to read there.
     TextStyle::new()
-        .color(Colors::INDIGO)
+        .color(use_color_scheme().pick(Colors::INDIGO, Color::new(0xFF9F_A8DA)))
         .font_weight(FontWeight::W600)
 }
 

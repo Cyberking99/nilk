@@ -108,3 +108,22 @@ fn the_form() {
         Some(&PropValue::Str(String::new()))
     );
 }
+
+#[test]
+fn the_card_follows_the_system_mode() {
+    use nilk::{ColorScheme, StyleProp};
+    use nilk_login::card_for;
+    // The fields take the theme's text color, so a white card in dark mode
+    // would hide what's typed (#205).
+    let mut app = TestApp::new(ui_syntax::App::new());
+    let card = |app: &TestApp, scheme| {
+        let d = StyleProp::Decoration(card_for(scheme));
+        app.backend.find_styled(&d).is_some()
+    };
+    assert!(card(&app, ColorScheme::Light));
+    app.set_color_scheme(ColorScheme::Dark);
+    assert!(card(&app, ColorScheme::Dark));
+    assert!(!card(&app, ColorScheme::Light));
+    app.set_color_scheme(ColorScheme::Light);
+    assert!(card(&app, ColorScheme::Light));
+}
