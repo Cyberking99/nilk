@@ -1132,7 +1132,9 @@ Property names are snake_case; values are Rust expressions
   supported).
 - `FlatList` re-renders rows from `data`, an `Rc<[T]>` (any `Vec<T>`
   converts); there is no `keyExtractor`: put `key={..}` on the row.
-- Styles are one `Style` per element, not arrays (`style={[a, b]}`).
+- Style arrays (`style={[a, b]}`), `Style::merge`, and conditional styles
+  (`(a, cond.then_some(b))` or `[Some(a), cond.then_some(b)]`) merge left to
+  right.
 - No percentages, `position: absolute`, `flexWrap`, shadows or
   `Pressable`; use the Flutter-style widgets (`Stack`, `Wrap`,
   `BoxDecoration`, `GestureDetector`) for those. They work in `rsx!` too.
