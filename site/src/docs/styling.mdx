@@ -202,7 +202,8 @@ The properties a `Style` has:
 A `Style` can also be built with setters: `Style::new().padding(16).gap(12)`.
 
 Styles can be merged with `styles.card.merge(styles.active)` or passed as an
-array, slice, `Vec`, `Option`, or tuple (later entries override earlier ones):
+array, slice, `Vec`, `Option`, or tuple of up to six styles (later entries
+override earlier ones; use an array or `Vec` for more than six):
 
 ```rust
 rsx! {

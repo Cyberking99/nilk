@@ -165,8 +165,9 @@ page. Differences:
 
 - Style arrays work (`style={[sheet.card, sheet.active]}`), as do
   `Style::merge` and conditional entries via
-  `[Some(sheet.card), active.then_some(sheet.active)]` or a tuple
-  `(sheet.card, active.then_some(sheet.active))`.
+  `[Some(sheet.card), active.then_some(sheet.active)]` or a tuple of up to six
+  styles `(sheet.card, active.then_some(sheet.active))` (use an array or `Vec`
+  for more than six).
 - Merging follows CSS order rather than Yoga's specificity rule: a later
   shorthand (`padding`, `padding_horizontal`, `padding_vertical`, `margin*`,
   `border_radius`, `border_width`, `border_color`) overrides earlier

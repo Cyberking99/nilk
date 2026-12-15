@@ -260,7 +260,8 @@ impl TextField {
     /// The text's style: its `font_family`, `font_size`, `font_weight`,
     /// `font_style`, `color` and `letter_spacing`. Unset fields keep the
     /// platform's. Takes a [`TextStyle`], a React Native [`Style`](crate::Style),
-    /// or an array, slice, `Vec`, `Option` or tuple of them, merged left to right.
+    /// or an array, slice, `Vec`, `Option` or tuple of up to six styles (use an
+    /// array or `Vec` for more), merged left to right.
     ///
     /// Calling `style` more than once merges into the existing style: earlier
     /// fields stay wherever the later style leaves them unset.

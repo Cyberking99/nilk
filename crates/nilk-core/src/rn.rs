@@ -321,7 +321,8 @@ impl Style {
 
     /// `self` with the properties `other` sets applied on top. Accepts a
     /// [`Style`], an `Option<Style>`, or an array, slice, `Vec` or tuple of
-    /// them (anything implementing [`IntoStyle`]).
+    /// up to six styles (anything implementing [`IntoStyle`]; use an array or
+    /// `Vec` for more than six).
     ///
     /// Shorthands in `other` (`padding`, `margin`, `border_radius`,
     /// `border_width`, `border_color`) override more specific sides/corners
@@ -526,8 +527,9 @@ impl<S: IntoStyle> FromIterator<S> for Style {
 }
 
 /// What [`View::style`] and [`Style::merge`] accept: a [`Style`], an
-/// `Option<Style>`, or an array, slice, `Vec` or tuple of them. Entries are
-/// merged left to right so later styles override earlier ones.
+/// `Option<Style>`, or an array, slice, `Vec` or tuple of up to six styles
+/// (use an array or `Vec` for more than six). Entries are merged left to right
+/// so later styles override earlier ones.
 pub trait IntoStyle {
     fn into_style(self) -> Style;
 }
@@ -872,7 +874,8 @@ impl TextStyleAcc {
 
 /// What `Text::style`, `TextField::style` and `TextInput::style` accept: a
 /// [`TextStyle`], a [`Style`] (whose text properties apply), an `Option`, or
-/// an array, slice, `Vec` or tuple of them, merged left to right.
+/// an array, slice, `Vec` or tuple of up to six styles (use an array or `Vec`
+/// for more than six), merged left to right.
 pub trait TextStyleSource {
     #[doc(hidden)]
     fn apply_acc(self, acc: &mut TextStyleAcc);
@@ -992,8 +995,8 @@ impl View {
     }
 
     /// The view's style: a [`Style`], an `Option<Style>`, or an array, slice,
-    /// `Vec` or tuple of them (anything implementing [`IntoStyle`]), merged
-    /// left to right.
+    /// `Vec` or tuple of up to six styles (anything implementing [`IntoStyle`];
+    /// use an array or `Vec` for more than six), merged left to right.
     pub fn style(mut self, style: impl IntoStyle) -> Self {
         self.style = style.into_style();
         self
@@ -1228,7 +1231,8 @@ impl TextInput {
     /// The text's font and color (`TextField::style`): a [`Style`]'s
     /// `font_family`, `font_size`, `font_weight`, `font_style`, `color` and
     /// `letter_spacing`, a [`TextStyle`](crate::TextStyle), or an array,
-    /// slice, `Vec`, `Option` or tuple of them, merged left to right.
+    /// slice, `Vec`, `Option` or tuple of up to six styles (use an array or
+    /// `Vec` for more), merged left to right.
     ///
     /// Calling `style` more than once merges into the existing style: earlier
     /// fields stay wherever the later style leaves them unset.
