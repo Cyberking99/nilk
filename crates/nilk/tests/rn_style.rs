@@ -872,3 +872,81 @@ fn text_and_text_input_style_merge_arrays_options_and_edge_cases() {
         )),
     );
 }
+
+#[test]
+fn shorthand_merge_follows_css_order_unlike_react_native() {
+    // Padding: unlike React Native / Yoga (where paddingLeft: 10 beats a
+    // later padding: 20), Nilk follows CSS order so the later shorthand wins.
+    let left10 = Style::new().padding_left(10);
+    let pad20 = Style::new().padding(20);
+    assert_eq!(left10.merge(pad20).padding.insets(), EdgeInsets::all(20));
+    assert_eq!(
+        pad20.merge(left10).padding.insets(),
+        EdgeInsets::only(10, 20, 20, 20)
+    );
+    assert_eq!(
+        ops(View::new()
+            .style([left10, pad20])
+            .children([Text::new("x")])),
+        ops(View::new().style(pad20).children([Text::new("x")])),
+    );
+    assert_eq!(
+        ops(View::new()
+            .style([pad20, left10])
+            .children([Text::new("x")])),
+        ops(View::new()
+            .style(Style::new().padding(20).padding_left(10))
+            .children([Text::new("x")])),
+    );
+
+    // Margin: same CSS order rule.
+    let top5 = Style::new().margin_top(5);
+    let margin12 = Style::new().margin(12);
+    assert_eq!(top5.merge(margin12).margin.insets(), EdgeInsets::all(12));
+    assert_eq!(
+        margin12.merge(top5).margin.insets(),
+        EdgeInsets::only(12, 5, 12, 12)
+    );
+
+    // Border radius: later `border_radius` clears an earlier per-corner radius;
+    // reversing lets the specific corner win.
+    let tl16 = Style::new().border_top_left_radius(16);
+    let rad4 = Style::new().border_radius(4);
+    assert_eq!(
+        ops(View::new().style([tl16, rad4]).children([Text::new("x")])),
+        ops(View::new().style(rad4).children([Text::new("x")])),
+    );
+    assert_eq!(
+        ops(View::new().style([rad4, tl16]).children([Text::new("x")])),
+        ops(View::new()
+            .style(Style::new().border_radius(4).border_top_left_radius(16))
+            .children([Text::new("x")])),
+    );
+
+    // Border width and color: later shorthand overrides earlier per-side
+    // values; reversing keeps the per-side override.
+    let left_bw = Style::new()
+        .border_left_width(6)
+        .border_left_color(Colors::RED);
+    let uniform_b = Style::new().border_width(2).border_color(Colors::BLUE);
+    assert_eq!(
+        ops(View::new()
+            .style([left_bw, uniform_b])
+            .children([Text::new("x")])),
+        ops(View::new().style(uniform_b).children([Text::new("x")])),
+    );
+    assert_eq!(
+        ops(View::new()
+            .style([uniform_b, left_bw])
+            .children([Text::new("x")])),
+        ops(View::new()
+            .style(
+                Style::new()
+                    .border_width(2)
+                    .border_color(Colors::BLUE)
+                    .border_left_width(6)
+                    .border_left_color(Colors::RED),
+            )
+            .children([Text::new("x")])),
+    );
+}

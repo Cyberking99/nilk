@@ -167,6 +167,12 @@ page. Differences:
   `Style::merge` and conditional entries via
   `[Some(sheet.card), active.then_some(sheet.active)]` or a tuple
   `(sheet.card, active.then_some(sheet.active))`.
+- Merging follows CSS order rather than Yoga's specificity rule: a later
+  shorthand (`padding`, `padding_horizontal`, `padding_vertical`, `margin*`,
+  `border_radius`, `border_width`, `border_color`) overrides earlier
+  per-side or per-corner fields (`[Style::new().padding_left(10),
+  Style::new().padding(20)]` gives left padding `20`, whereas React Native
+  keeps `10`). Reverse the order to let the specific side win.
 - No percentages, `position: absolute`, `flexWrap` or shadows. Use the
   Flutter-style widgets for those: `Stack` and `Positioned`, `Wrap`,
   `BoxDecoration`. They work in `rsx!` too:

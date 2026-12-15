@@ -219,6 +219,13 @@ Differences from React Native:
 
 - Rust arrays are homogeneous, so mix a `Style` with an `Option<Style>` using
   either `[Some(a), cond.then_some(b)]` or a tuple `(a, cond.then_some(b))`.
+- Merging follows CSS order: a later shorthand (`padding`, `padding_horizontal`,
+  `padding_vertical`, `margin*`, `border_radius`, `border_width`,
+  `border_color`) overrides earlier more-specific sides or corners (for example,
+  `[Style::new().padding_left(10), Style::new().padding(20)]` resolves left
+  padding to `20`, whereas React Native / Yoga always prefers the specific side
+  regardless of order). Within a single `Style`, the more specific field still
+  wins.
 - There are no percentages yet.
 - `shadow_*` draws on Android too (React Native draws it only on iOS),
   and `elevation` draws on iOS too.
