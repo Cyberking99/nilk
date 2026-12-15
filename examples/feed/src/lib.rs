@@ -75,7 +75,37 @@ const PALETTE: &[Color] = &[
     Colors::BROWN,
 ];
 
-const BACKGROUND: Color = Color::new(0xFFEE_EEEE);
+/// The feed's colors in one mode. Text without a color of its own takes
+/// the system theme's, so the surfaces under it follow the system's mode
+/// too, or it would be white on white in dark mode (#207).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Palette {
+    /// The header and the posts.
+    pub surface: Color,
+    /// Between the posts, and behind an image while it loads.
+    pub background: Color,
+    /// The "Top" link.
+    pub link: Color,
+}
+
+pub const LIGHT: Palette = Palette {
+    surface: Colors::WHITE,
+    background: Color::new(0xFFEE_EEEE),
+    link: Colors::INDIGO,
+};
+
+pub const DARK: Palette = Palette {
+    surface: Color::new(0xFF2C_2C2E),
+    background: Color::new(0xFF1C_1C1E),
+    // Indigo 200: indigo itself is too dark to read on the dark surface.
+    link: Color::new(0xFF9F_A8DA),
+};
+
+/// The palette for the system's mode. Every component that calls it
+/// re-renders when the user switches between light and dark.
+pub fn palette() -> Palette {
+    use_color_scheme().pick(LIGHT, DARK)
+}
 
 fn avatar(p: &Post) -> BoxDecoration {
     BoxDecoration::new()
@@ -130,17 +160,17 @@ pub mod ui_syntax {
 
         ui! {
             SafeArea(child: Column(children: [
-                Container(color: Colors::WHITE, padding: EdgeInsets::symmetric(16, 12), child: Row(children: [
+                Container(color: palette().surface, padding: EdgeInsets::symmetric(16, 12), child: Row(children: [
                     Text("Feed", style: bold().font_size(20)),
                     Spacer(),
                     ScrollStatus(controller: controller.clone(), count: count()),
                     GestureDetector(
                         on_tap: move |_| top.animate_to(0.0),
                         child: Padding(padding: EdgeInsets::only(16, 4, 0, 4),
-                                       child: Text("Top", style: bold().color(Colors::INDIGO))),
+                                       child: Text("Top", style: bold().color(palette().link))),
                     ),
                 ])),
-                Expanded(child: Container(color: BACKGROUND, child: ListView::separated(
+                Expanded(child: Container(color: palette().background, child: ListView::separated(
                     item_count: count() + 1,
                     item_builder: move |i| -> Widget {
                         if i == count.peek() {
@@ -170,7 +200,7 @@ pub mod ui_syntax {
         let hearts = heart(liked, post.likes);
         let image = post.image.clone().unwrap_or_default();
         ui! {
-            Container(color: Colors::WHITE, padding: EdgeInsets::all(16), child: Column(
+            Container(color: palette().surface, padding: EdgeInsets::all(16), child: Column(
                 cross_axis_alignment: CrossAxisAlignment::Stretch,
                 spacing: 12,
                 children: [
@@ -187,7 +217,7 @@ pub mod ui_syntax {
                         ClipRRect(border_radius: BorderRadius::circular(8), child: Image::network(image,
                             height: 200,
                             fit: BoxFit::Cover,
-                            placeholder: Container(color: BACKGROUND),
+                            placeholder: Container(color: palette().background),
                             error_builder: |_| Center(child: Text("Couldn't load the image", style: muted())),
                         ))
                     },
@@ -230,7 +260,7 @@ pub mod builders {
         let top = controller.clone();
 
         let header = Container::new()
-            .color(Colors::WHITE)
+            .color(palette().surface)
             .padding(EdgeInsets::symmetric(16, 12))
             .child(Row::new().children(widgets![
                 Text::new("Feed").style(bold().font_size(20)),
@@ -243,7 +273,7 @@ pub mod builders {
                     .child(
                         Padding::new()
                             .padding(EdgeInsets::only(16, 4, 0, 4))
-                            .child(Text::new("Top").style(bold().color(Colors::INDIGO))),
+                            .child(Text::new("Top").style(bold().color(palette().link))),
                     ),
             ]));
 
@@ -270,7 +300,7 @@ pub mod builders {
         SafeArea::new()
             .child(Column::new().children(widgets![
                 header,
-                Expanded::new().child(Container::new().color(BACKGROUND).child(list)),
+                Expanded::new().child(Container::new().color(palette().background).child(list)),
             ]))
             .into()
     }
@@ -286,14 +316,14 @@ pub mod builders {
                     Image::network(url)
                         .height(200)
                         .fit(BoxFit::Cover)
-                        .placeholder(Container::new().color(BACKGROUND))
+                        .placeholder(Container::new().color(palette().background))
                         .error_builder(|_| {
                             Center::new().child(Text::new("Couldn't load the image").style(muted()))
                         }),
                 )
         });
         Container::new()
-            .color(Colors::WHITE)
+            .color(palette().surface)
             .padding(EdgeInsets::all(16))
             .child(
                 Column::new()
