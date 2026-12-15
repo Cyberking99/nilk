@@ -1109,6 +1109,8 @@ mod builtins {
     hot_builder!(GestureDetector {} widgets: child single);
     hot_builder!(TextField {
         value: String,
+        decoration: InputDecoration,
+        style: TextStyle,
         obscure_text: bool,
         max_lines: u32,
         enabled: bool
@@ -1116,6 +1118,8 @@ mod builtins {
     hot_builder!(TextInput {
         value: String,
         placeholder: String,
+        placeholder_text_color: Color,
+        style: TextStyle,
         secure_text_entry: bool,
         editable: bool,
         number_of_lines: u32

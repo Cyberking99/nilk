@@ -14,6 +14,8 @@ mod color_scheme;
 pub mod commands;
 pub mod debug;
 mod decoration;
+#[doc(hidden)]
+pub mod fonts;
 mod guard;
 mod hooks;
 #[cfg(feature = "hot-reload")]

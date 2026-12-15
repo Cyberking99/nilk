@@ -49,13 +49,37 @@ fn title_style() -> TextStyle {
 | `decoration` | `TextDecoration::None`, `Underline`, `LineThrough` or `UnderlineLineThrough`. |
 | `decoration_color` | The decoration's color (the text's by default). |
 | `decoration_style` | `TextDecorationStyle::Solid` (the default), `Double`, `Dotted`, `Dashed` or `Wavy` (solid on iOS). |
-| `font_family` | A font name the platform knows. |
+| `font_family` | One of [your app's fonts](#fonts), or a font name the platform knows. |
 | `word_spacing` | Extra space after each space, in logical pixels. |
 | `shadow` | One `TextShadow`, with `color`, `offset` and `blur_radius`. |
 
 `a.merge(&b)` returns `a` with every property that `b` sets replaced, so
 you can keep a base style and vary it. A `TextSpan` in rich text takes its
 parent span's style merged with its own (see [Widgets](/docs/widgets#text)).
+
+### Fonts
+
+Put `.ttf` or `.otf` files anywhere in your app's `assets/` folder and
+name their family in `font_family`:
+
+```text
+assets/fonts/Inter-Regular.ttf
+assets/fonts/Inter-SemiBold.ttf
+assets/fonts/SpaceGrotesk-Bold.ttf
+```
+
+```rust
+TextStyle::new().font_family("Space Grotesk").font_weight(FontWeight::W700)
+```
+
+`cargo nilk build` reads each file's family, weight and slant from the
+file itself, and bundles a list of them with the app. There's nothing to
+add to `Nilk.toml`. Text in an app font is drawn in the face that matches
+`font_weight` and `font_style`. If there's no exact match, the closest face
+is picked the way CSS picks one. Add one file per weight you use: the
+system thickens a face for a weight 200 or more above it, and slants an
+upright face for italic text. Variable fonts count as one face, at their
+default weight. Font collections (`.ttc`) aren't supported.
 
 ## Spacing
 

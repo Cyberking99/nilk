@@ -9,7 +9,9 @@ use crate::backend::{EventKind, NodeKind, PropValue};
 use crate::hooks::use_signal;
 use crate::layout::{Alignment, IntoDp, LayoutKind, Size, StackFit};
 use crate::layout_widgets::{Stack, child_setter, element_widget};
+use crate::rn::TextStyleSource;
 use crate::style::Color;
+use crate::text::{TextLayout, TextStyle};
 use crate::widget::{
     DragEvent, Event, IntoEventHandler, Measure, Properties, TapEvent, VElement, Widget, component,
     element, key_string,
@@ -154,6 +156,12 @@ pub enum TextInputAction {
 pub struct InputDecoration {
     /// Shown while the field is empty.
     pub hint_text: Option<String>,
+    /// The hint's style. Only its `color` is used: the hint is drawn in the
+    /// field's font.
+    pub hint_style: Option<TextStyle>,
+    /// No border, underline or padding: the field is just its text, to put
+    /// in a box of your own. Flutter's `InputDecoration.collapsed`.
+    pub collapsed: bool,
 }
 
 impl InputDecoration {
@@ -161,8 +169,26 @@ impl InputDecoration {
         InputDecoration::default()
     }
 
+    /// A decoration without a border, underline or padding, showing `hint`
+    /// while the field is empty (Flutter's `InputDecoration.collapsed`):
+    ///
+    /// `TextField::new().decoration(InputDecoration::collapsed("Add a note"))`
+    pub fn collapsed(hint: impl Into<String>) -> InputDecoration {
+        InputDecoration {
+            hint_text: Some(hint.into()),
+            hint_style: None,
+            collapsed: true,
+        }
+    }
+
     pub fn hint_text(mut self, hint: impl Into<String>) -> Self {
         self.hint_text = Some(hint.into());
+        self
+    }
+
+    /// The hint's style: only its `color` is used.
+    pub fn hint_style(mut self, style: TextStyle) -> Self {
+        self.hint_style = Some(style);
         self
     }
 }
@@ -217,10 +243,46 @@ impl TextField {
     }
 
     pub fn decoration(mut self, decoration: InputDecoration) -> Self {
-        match decoration.hint_text {
-            Some(h) => self.0.set_prop("hint", PropValue::Str(h)),
-            None => self.0.props.retain(|(k, _)| *k != "hint"),
-        }
+        self.0
+            .set_or_remove("hint", decoration.hint_text.map(PropValue::Str));
+        let hint_color = decoration.hint_style.and_then(|s| s.color);
+        self.0.set_or_remove(
+            "hint_color",
+            hint_color.map(|c| PropValue::Int(i64::from(c.0))),
+        );
+        self.0.set_or_remove(
+            "collapsed",
+            decoration.collapsed.then_some(PropValue::Bool(true)),
+        );
+        self
+    }
+
+    /// The text's style: its `font_family`, `font_size`, `font_weight`,
+    /// `font_style`, `color` and `letter_spacing`. Unset fields keep the
+    /// platform's. Takes a [`TextStyle`] or a React Native [`Style`](crate::Style).
+    ///
+    /// `TextField::new().style(TextStyle::new().font_size(15).color(Colors::BLACK))`
+    pub fn style(mut self, style: impl TextStyleSource) -> Self {
+        let mut layout = TextLayout::new("");
+        style.apply_to(&mut layout);
+        let s = layout.style;
+        let e = &mut self.0;
+        e.set_or_remove("font_family", s.font_family.map(PropValue::Str));
+        e.set_or_remove("font_size", s.font_size.map(|v| PropValue::Float(v.into())));
+        e.set_or_remove(
+            "font_weight",
+            s.font_weight.map(|w| PropValue::Int(w.0.into())),
+        );
+        e.set_or_remove(
+            "italic",
+            s.font_style
+                .map(|f| PropValue::Bool(f == crate::text::FontStyle::Italic)),
+        );
+        e.set_or_remove("color", s.color.map(|c| PropValue::Int(i64::from(c.0))));
+        e.set_or_remove(
+            "letter_spacing",
+            s.letter_spacing.map(|v| PropValue::Float(v.into())),
+        );
         self
     }
 

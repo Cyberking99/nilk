@@ -589,7 +589,7 @@ open class NilkView(context: Context) : ViewGroup(context) {
             val colors = defaultColors ?: newText(ctx).textColors.also { defaultColors = it }
             if (base.color != null) tv.setTextColor(base.color) else tv.setTextColor(colors)
             tv.appColor = base.color != null
-            tv.typeface = typeface(base)
+            tv.typeface = typeface(ctx, base)
             tv.letterSpacing = (base.letterSpacing ?: 0f) / size
             if (base.height != null && Build.VERSION.SDK_INT >= 28) {
                 tv.setLineHeight(textPx(ctx, base.height * size, base.maxFontScale).roundToInt())
@@ -714,14 +714,25 @@ open class NilkView(context: Context) : ViewGroup(context) {
         /** A radius of 0 removes a shadow layer: a sharp shadow gets a tiny one. */
         private fun shadowRadius(ctx: Context, sh: FloatArray) = maxOf(0.01f, sp(ctx, sh[2]))
 
-        private fun typeface(s: Style): Typeface {
-            val family = s.family?.let { Typeface.create(it, Typeface.NORMAL) } ?: Typeface.DEFAULT
+        private fun typeface(ctx: Context, s: Style): Typeface =
+            font(ctx, s.family, s.weight, s.italic)
+
+        /**
+         * The typeface for a family (an app font, else a system family; the
+         * default font when null), weight and slant.
+         */
+        @JvmStatic
+        fun font(ctx: Context, familyName: String?, weight: Int, italic: Boolean): Typeface {
+            if (familyName != null) {
+                NilkFonts.typeface(ctx, familyName, weight, italic)?.let { return it }
+            }
+            val family = familyName?.let { Typeface.create(it, Typeface.NORMAL) } ?: Typeface.DEFAULT
             return if (Build.VERSION.SDK_INT >= 28) {
-                Typeface.create(family, s.weight, s.italic)
+                Typeface.create(family, weight, italic)
             } else {
                 Typeface.create(family,
-                    (if (s.weight >= 600) Typeface.BOLD else 0) or
-                        (if (s.italic) Typeface.ITALIC else 0))
+                    (if (weight >= 600) Typeface.BOLD else 0) or
+                        (if (italic) Typeface.ITALIC else 0))
             }
         }
 
@@ -756,8 +767,8 @@ open class NilkView(context: Context) : ViewGroup(context) {
          * weight (once each: making a typeface takes about 20 ms). The font
          * has no italic, so slanted text keeps the system's typeface.
          */
-        private fun weighted(s: Style): Typeface {
-            val base = typeface(s)
+        private fun weighted(ctx: Context, s: Style): Typeface {
+            val base = typeface(ctx, s)
             if (s.weight == 400 || s.italic || s.family != null || Build.VERSION.SDK_INT < 31) {
                 return base
             }
@@ -795,7 +806,7 @@ open class NilkView(context: Context) : ViewGroup(context) {
         private class RunSpan(ctx: Context, s: Style) : MetricAffectingSpan() {
             private val size = s.size ?: DEFAULT_TEXT_SP
             private val sizePx = textPx(ctx, size, s.maxFontScale)
-            private val typeface = weighted(s)
+            private val typeface = weighted(ctx, s)
             private val letterSpacing = (s.letterSpacing ?: 0f) / size
             private val color = s.color
             private val decoration = if (s.drawsDecoration) 0 else s.decoration

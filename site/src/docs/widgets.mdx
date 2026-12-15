@@ -130,6 +130,31 @@ fn Login() -> Widget {
 - `text_input_action`: the return key, `TextInputAction::Done`, `Go`,
   `Next`, `Search`, `Send` or `Newline`. `on_submitted` fires when it is
   pressed.
+- `style`: a `TextStyle` for the text. Its `font_family`, `font_size`,
+  `font_weight`, `font_style`, `color` and `letter_spacing` are used.
+- `InputDecoration::new().hint_style(..)` colours the hint (it is drawn in
+  the field's font). `InputDecoration::collapsed("Hint")` removes the
+  border, the underline and the padding, so the field is just its text,
+  ready to put in a box of your own:
+
+```rust
+Container(
+    height: 48,
+    padding: EdgeInsets::symmetric(16, 0),
+    decoration: BoxDecoration::new()
+        .color(Colors::WHITE)
+        .border_radius(BorderRadius::circular(24)),
+    alignment: Alignment::CENTER_LEFT,
+    child: TextField(
+        value: note(),
+        on_changed: move |s| note.set(s),
+        style: TextStyle::new().font_size(15).color(Color::new(0xFF111111)),
+        decoration: InputDecoration::collapsed("Add a note")
+            .hint_style(TextStyle::new().color(Color::new(0xFF5E5E5A))),
+    ),
+)
+```
+
 - Also `max_lines` and `enabled`.
 - Nilk never echoes the text the field just reported back to it, so the
   cursor and the keyboard's composing state stay put. If you change the
@@ -137,7 +162,7 @@ fn Login() -> Widget {
   ignore an edit, the field goes back to your value.
 
 Not supported yet: a `TextEditingController`, a focus API, and
-`InputDecoration` styling beyond `hint_text`. On iOS, `max_lines` is
+`InputDecoration`'s labels, icons and custom borders. On iOS, `max_lines` is
 ignored (a `UITextField` has one line) and `TextInputAction::Next` doesn't
 move the focus.
 

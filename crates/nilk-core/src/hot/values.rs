@@ -304,6 +304,7 @@ fn registry() -> &'static Registry {
             "ColorFilter::grayscale"() => ColorFilter::grayscale();
             "ColorFilter::mode"(c: Color, m: BlendMode) => ColorFilter::mode(c, m);
             "InputDecoration::new"() => InputDecoration::new();
+            "InputDecoration::collapsed"(s: String) => InputDecoration::collapsed(s);
         }
         methods! { r;
             Color {
@@ -362,6 +363,7 @@ fn registry() -> &'static Registry {
             }
             InputDecoration {
                 hint_text(s: String);
+                hint_style(s: TextStyle);
             }
             Style {
                 flex_direction(v: FlexDirection);

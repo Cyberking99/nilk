@@ -183,8 +183,9 @@ object NilkCommands {
                             if (!stale) NilkWidgets.setProp(v, name, 1, value, 0, false)
                         }
                         2 -> NilkWidgets.setProp(v, name, 2, null, buf.long, false)
-                        // As the per-call bridge did: floats arrive truncated.
-                        3 -> NilkWidgets.setProp(v, name, 3, null, buf.double.toLong(), false)
+                        // Floats arrive as their bits (`Double.fromBits`).
+                        3 -> NilkWidgets.setProp(v, name, 3, null,
+                            buf.double.toRawBits(), false)
                         4 -> NilkWidgets.setProp(v, name, 4, null, 0, buf.get().toInt() != 0)
                         else -> error("bad prop tag $tag")
                     }

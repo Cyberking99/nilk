@@ -32,7 +32,8 @@ android {
     }
 
     sourceSets["main"].java.srcDirs("src/main/java")
-    // Image.asset("x.png") reads the app's assets/x.png.
+    // Image.asset("x.png") reads the app's assets/x.png; nilk/fonts.tsv
+    // (generated) lists the app's font files.
     sourceSets["main"].assets.srcDirs({{assets_dir}})
 
     compileOptions {
