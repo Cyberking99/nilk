@@ -147,3 +147,28 @@ fn posts_are_deterministic() {
     assert_ne!(post(7).body, post(8).body);
     assert!(post(3).image.is_some() && post(4).image.is_none());
 }
+
+#[test]
+fn colors_follow_the_system_mode() {
+    use nilk::{ColorScheme, StyleProp};
+    use nilk_feed::{DARK, LIGHT};
+    // Text without a color takes the theme's, so a white post in dark mode
+    // would hide it (#207).
+    let has = |app: &TestApp, c| app.backend.find_styled(&StyleProp::Background(c)).is_some();
+    let mut app = TestApp::new(ui_syntax::App::new());
+    assert!(has(&app, LIGHT.surface) && has(&app, LIGHT.background));
+
+    app.set_color_scheme(ColorScheme::Dark);
+    assert!(has(&app, DARK.surface) && has(&app, DARK.background));
+    assert!(!has(&app, LIGHT.surface) && !has(&app, LIGHT.background));
+    // Rows reused while scrolling come back dark too.
+    for _ in 0..10 {
+        scroll_by(&mut app, 450.0);
+    }
+    assert!(has(&app, DARK.surface));
+    assert!(!has(&app, LIGHT.surface));
+
+    app.set_color_scheme(ColorScheme::Light);
+    assert!(has(&app, LIGHT.surface));
+    assert!(!has(&app, DARK.surface));
+}

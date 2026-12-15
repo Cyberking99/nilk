@@ -41,14 +41,21 @@ fn result_style() -> TextStyle {
     TextStyle::new().font_size(13).font_family("monospace")
 }
 
-fn card() -> BoxDecoration {
+/// A card, in light or dark mode. The tool names and results on it take
+/// the system theme's text color, so the card follows the system's mode
+/// too, or they would be white on white in dark mode (#207).
+pub fn card_for(scheme: ColorScheme) -> BoxDecoration {
     BoxDecoration::new()
-        .color(Colors::WHITE)
+        .color(scheme.pick(Colors::WHITE, Color::new(0xFF2C_2C2E)))
         .border_radius(BorderRadius::circular(12))
         .box_shadow([BoxShadow::new()
             .color(Color::new(0x1A00_0000))
             .offset(Offset::new(0, 2))
             .blur_radius(8)])
+}
+
+fn card() -> BoxDecoration {
+    card_for(use_color_scheme())
 }
 
 // ---------------------------------------------------------------------------
